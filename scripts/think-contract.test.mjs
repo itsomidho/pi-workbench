@@ -17,6 +17,9 @@ test('think entry points disclose fallback and keep advisor routing separate', (
     assert.match(text, /next user request/, file);
     assert.match(text, /same physical model/, file);
     assert.match(text, /cancelled/, file);
+    assert.match(text, /The following analysis is by the coordinator; no independent Advisor review completed/, file);
+    assert.match(text, /sanitized provider error/, file);
+    assert.match(text, /underlying cause is unknown/, file);
   }
 });
 

@@ -28,6 +28,12 @@ export default function (pi) {
       queueMicrotask(() => {
         const message = { role: 'assistant', api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(), usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: call ? 'toolUse' : 'stop', content: [] };
         stream.push({ type: 'start', partial: message });
+        if (advisor && process.env.PI_THINK_FIXTURE_SCENARIO === 'provider-error') {
+          message.stopReason = 'error';
+          message.errorMessage = '403 fixture model not permitted; api_key=fixture-private-provider-key';
+          stream.push({ type: 'error', reason: 'error', error: message });
+          return;
+        }
         if (call) {
           const toolCall = { type: 'toolCall', id: `fixture-${advisor ? 'advisor' : results.length}`, name: call[0], arguments: call[1] };
           message.content.push(toolCall);

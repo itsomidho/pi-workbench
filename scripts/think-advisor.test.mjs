@@ -71,6 +71,54 @@ test('Advisor handles pre-cancellation, in-flight cancellation and timeout even 
   await assert.rejects(runThinkAdvisor({ registry, model, brief: 'Review', timeoutMs: 5 }), /timed out/);
 });
 
-test('Advisor propagates transport failures without leaking provider error payloads into completed analysis', async () => {
-  await assert.rejects(runThinkAdvisor({ registry: { streamSimple() { throw new Error('transport unavailable'); } }, model, brief: 'Review' }), /transport unavailable/);
+const diagnosticsOf = error => JSON.parse(error.message.split('Diagnostics (untrusted, sanitized): ')[1]);
+
+test('Advisor preserves sanitized provider failure and selected-model diagnostics', async () => {
+  await assert.rejects(runThinkAdvisor({ registry: registryFor({ ...message, stopReason: 'error', errorMessage: '403 requested model is not available for this account' }), model, brief: 'Review' }), error => {
+    const diagnostics = diagnosticsOf(error);
+    assert.equal(error.name, 'AdvisorRequestError');
+    assert.equal(diagnostics.selectedModel, 'fixture/reasoning');
+    assert.equal(diagnostics.responseModelMetadata, 'fixture/reasoning');
+    assert.equal(diagnostics.stopReason, 'error');
+    assert.match(diagnostics.providerError, /403 requested model is not available/);
+    return true;
+  });
+});
+
+test('Advisor sanitizes both failed responses and thrown transports without forwarding stacks or causes', async () => {
+  const brief = 'PRIVATE_EVIDENCE\nsecond private evidence line';
+  const secret = 'fixture-private-key-value';
+  const providerError = `403 rejected\nAuthorization: Bearer private-bearer-value\nCookie: session=private-cookie\napi_key=${secret}\napi-key=private-hyphen-key\nhttps://private-user:private-password@fixture.invalid/error?credential=private-query#private-fragment\n${brief}\n${JSON.stringify(brief)}\n\u001b[31mRED\u001b[0m\u0000\u202e`;
+  const thrown = new Error(providerError);
+  thrown.cause = { requestBody: 'private-request-body' };
+  for (const registry of [registryFor({ ...message, stopReason: 'error', errorMessage: providerError }), { streamSimple() { throw thrown; } }, { streamSimple: () => ({ result: async () => { throw thrown; } }) }]) {
+    await assert.rejects(runThinkAdvisor({ registry, model, brief }), error => {
+      const diagnostics = diagnosticsOf(error);
+      for (const value of [secret, 'private-bearer-value', 'private-cookie', 'private-hyphen-key', 'private-user', 'private-password', 'private-query', 'private-fragment', 'PRIVATE_EVIDENCE', 'second private evidence line', 'private-request-body']) assert.ok(!error.message.includes(value), value);
+      assert.doesNotMatch(diagnostics.providerError, /[\x00-\x1f\x7f-\x9f\u202e]/);
+      assert.match(diagnostics.providerError, /403 rejected/);
+      assert.match(diagnostics.providerError, /REDACTED/);
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+  }
+});
+
+test('Advisor bounds provider diagnostics and leaves absent response identity and cause unknown', async () => {
+  await assert.rejects(runThinkAdvisor({ registry: { streamSimple() { throw new Error('transport unavailable ' + 'x'.repeat(10000)); } }, model, brief: 'Review' }), error => {
+    const diagnostics = diagnosticsOf(error);
+    assert.equal(diagnostics.selectedModel, 'fixture/reasoning');
+    assert.equal(diagnostics.responseModelMetadata, null);
+    assert.equal(diagnostics.stopReason, null);
+    assert.ok(diagnostics.providerError.length <= 1001);
+    assert.match(diagnostics.providerError, /transport unavailable/);
+    assert.ok(error.message.length < 1600);
+    return true;
+  });
+  await assert.rejects(runThinkAdvisor({ registry: registryFor({ stopReason: 'error', content: [] }), model, brief: 'Review' }), error => {
+    const diagnostics = diagnosticsOf(error);
+    assert.equal(diagnostics.providerError, null);
+    assert.equal(diagnostics.responseModelMetadata, null);
+    return true;
+  });
 });

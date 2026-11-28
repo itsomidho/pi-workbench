@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
 const root = path.resolve(new URL('..', import.meta.url).pathname);
-for (const scenario of ['success', 'tool-call']) test(`real Pi invokes router tools and isolated Advisor (${scenario})`, t => {
+for (const scenario of ['success', 'tool-call', 'provider-error']) test(`real Pi invokes router tools and isolated Advisor (${scenario})`, t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-think-tools-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const marker = path.join(dir, 'must-not-exist');
@@ -32,7 +32,15 @@ for (const scenario of ['success', 'tool-call']) test(`real Pi invokes router to
     assert.match(results[2].details.analysis, /ADVISOR_ANALYSIS_OK/);
   } else {
     assert.equal(results[2].isError, true);
-    assert.match(JSON.stringify(results[2].content), /did not complete successfully|attempted a tool call/);
+    const failure = results[2].content.filter(b => b.type === 'text').map(b => b.text).join('\n');
+    assert.match(failure, /did not complete successfully|attempted a tool call/);
+    assert.match(failure, /selectedModel.*think-fixture\/reasoning/);
+    if (scenario === 'provider-error') {
+      assert.match(failure, /403 fixture model not permitted/);
+      assert.match(failure, /REDACTED/);
+      assert.ok(!child.stdout.includes('fixture-private-provider-key'));
+      assert.match(failure, /responseModelMetadata/);
+    }
   }
   const last = events.filter(e => e.type === 'message_end' && e.message.role === 'assistant').at(-1).message;
   assert.equal(last.stopReason, 'stop');

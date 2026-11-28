@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.5.29 - 2026-11-28
+
+- Preserve bounded, sanitized Advisor provider/transport errors and selected-model diagnostics instead of hiding the underlying error.
+- Explicitly attribute failed-Advisor fallback analysis to the coordinator; do not claim independent review or guess an unrecorded failure cause.
+
 ## 0.5.28 - 2026-11-28
 
 - Add current-session `router_set_role` and `router_status` tools while preserving router slash commands and next-user-request dispatch semantics.
