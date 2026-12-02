@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.5.30 - 2026-12-02
+
+- Make `think_advisor` honor a directly selected compatible physical model and fail clearly when it cannot satisfy Advisor requirements, avoiding silent provider switches.
+
 ## 0.5.29 - 2026-11-28
 
 - Preserve bounded, sanitized Advisor provider/transport errors and selected-model diagnostics instead of hiding the underlying error.

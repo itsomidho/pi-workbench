@@ -261,6 +261,31 @@ test('Advisor selects its own profile without mutating coordinator, honours scop
   assert.equal((await advisor.execute('advisor', { brief: 'Review again' }, undefined, undefined, h.ctx)).details.physicalResponseModel, 'test/reasoning');
 });
 
+test('Advisor honors a directly selected compatible model instead of switching providers', async t => {
+  const h = await harness(t, 'developer');
+  const advisor = h.tools.get('think_advisor');
+  const backup = { ...h.reasoning, provider: 'backup', id: 'reasoning' };
+  h.ctx.model = { ...h.reasoning, provider: 'direct', id: 'reasoning' };
+  h.ctx.modelRegistry.getAvailable = () => [h.reasoning, backup, h.ctx.model];
+  let selected;
+  h.ctx.modelRegistry.streamSimple = (model) => {
+    selected = model;
+    return { result: async () => ({ provider: model.provider, model: model.id, stopReason: 'stop', content: [{ type: 'text', text: 'Direct analysis.' }] }) };
+  };
+  const result = await advisor.execute('advisor', { brief: 'Review direct model' }, undefined, undefined, h.ctx);
+  assert.equal(selected.provider, 'direct');
+  assert.equal(result.details.selectedModel, 'direct/reasoning');
+  assert.equal(h.getRouterRole(), 'developer');
+});
+
+test('Advisor fails clearly when the directly selected model is unsuitable', async t => {
+  const h = await harness(t, 'developer');
+  const advisor = h.tools.get('think_advisor');
+  h.ctx.model = h.general;
+  await assert.rejects(advisor.execute('advisor', { brief: 'Review direct model' }, undefined, undefined, h.ctx), /Selected direct model test\/general does not satisfy think-advisor requirements/);
+  assert.equal(h.getRouterRole(), 'developer');
+});
+
 test('Advisor respects capability policy and prevents overlapping requests', async t => {
   const h = await harness(t, 'developer');
   const advisor = h.tools.get('think_advisor');

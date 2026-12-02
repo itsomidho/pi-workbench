@@ -113,7 +113,7 @@ function available(ctx: ExtensionContext): any[] {
   return scoped.length ? scoped : (ctx.modelRegistry.getAvailable() as any[]);
 }
 
-function choose(ctx: ExtensionContext, wanted: Requirements, excluded = new Set<string>()): any {
+function choose(ctx: ExtensionContext, wanted: Requirements, excluded = new Set<string>(), preferred?: any): any {
   const explicitProvider = process.env[PROVIDER_ENV];
   const explicitModel = process.env[MODEL_ENV];
   const policy = capabilityPolicy();
@@ -130,6 +130,14 @@ function choose(ctx: ExtensionContext, wanted: Requirements, excluded = new Set<
       satisfies(model, wanted),
     );
     if (!selected) throw new Error(`Requested router override is unavailable: ${explicitProvider ?? "*"}/${explicitModel ?? "*"}`);
+    return selected;
+  }
+  if (preferred && preferred.provider !== ROUTER_PROVIDER) {
+    const preferredId = `${preferred.provider}/${preferred.id}`;
+    const selected = candidates.find((model) => `${model.provider}/${model.id}` === preferredId);
+    if (!selected || !satisfies(selected, wanted)) {
+      throw new Error(`Selected direct model ${preferredId} does not satisfy think-advisor requirements; choose router/auto or provide a compatible scoped model.`);
+    }
     return selected;
   }
   const ranked = candidates
@@ -208,7 +216,7 @@ export default function (pi: ExtensionAPI) {
       if (advisorRunning) throw new Error("An Advisor request is already running in this session.");
       advisorRunning = true;
       try {
-        const model = choose(ctx, ROLE_REQUIREMENTS["think-advisor"]);
+        const model = choose(ctx, ROLE_REQUIREMENTS["think-advisor"], new Set(), ctx.model);
         return toolResult(await runThinkAdvisor({ registry: ctx.modelRegistry, model, brief: params.brief, signal }));
       } finally { advisorRunning = false; }
     },
