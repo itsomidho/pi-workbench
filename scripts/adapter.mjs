@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { workbenchPaths } from "./workbench-paths.mjs";
 import fs from 'node:fs';
+import { parseProviderEnv, serializeProviderEnv } from "./provider-env.mjs";
 import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline';
-import { Writable } from 'node:stream';
+import { createAdapterPrompts } from './adapter-prompts.mjs';
 import { spawnSync } from 'node:child_process';
 
 const [action, ...args] = process.argv.slice(2);
@@ -36,55 +36,23 @@ function configPath(provider) { return path.join(configDir, `${provider}.env`); 
 function readEnv(provider) {
   const file = configPath(provider);
   if (!fs.existsSync(file)) fail(`credentials are not configured; run: piw adapter configure ${provider}`);
-  const values = {};
-  for (const line of fs.readFileSync(file, 'utf8').replaceAll('\\n', '\n').split(/\r?\n/)) {
-    const match = line.match(/^([A-Z0-9_]+)="((?:[^"\\]|\\.)*)"$/);
-    if (match) values[match[1]] = match[2].replaceAll('\\"', '"').replaceAll('\\\\', '\\');
-  }
-  return values;
+  return parseProviderEnv(fs.readFileSync(file, 'utf8'));
 }
 function exec(command, commandArgs, cwd, env = process.env) {
   const result = spawnSync(command, commandArgs, { cwd, env, stdio: 'inherit' });
   if (result.error) throw result.error;
-  if (result.status !== 0) process.exit(result.status ?? 1);
+  if (result.status !== 0) {
+    const error = new Error(`${command} failed (${result.status ?? result.signal ?? 'unknown'}).`);
+    error.exitCode = result.status ?? 1;
+    throw error;
+  }
 }
 function run(command, commandArgs, cwd, env = process.env) {
   exec(command, commandArgs, cwd, env);
   process.exit(0);
 }
-function ask(question, hidden = false) {
-  const mask = hidden && Boolean(process.stdin.isTTY);
-  const output = mask
-    ? Object.assign(new Writable({ write(_chunk, _encoding, callback) { callback(); } }), { isTTY: true, columns: process.stdout.columns || 80 })
-    : process.stdout;
-  return new Promise((resolve, reject) => {
-    const rl = readline.createInterface({ input: process.stdin, output, terminal: Boolean(process.stdin.isTTY) });
-    let settled = false;
-    const restore = () => { if (process.stdin.isRaw) process.stdin.setRawMode(false); };
-    const cancel = () => {
-      if (settled) return;
-      settled = true;
-      restore();
-      rl.close();
-      process.stdout.write('\n');
-      const error = new Error('Configuration cancelled.');
-      error.code = 'ERR_CONFIG_CANCELLED';
-      reject(error);
-    };
-    process.stdout.write(question);
-    rl.once('line', (answer) => {
-      if (settled) return;
-      settled = true;
-      restore();
-      rl.close();
-      if (mask) process.stdout.write('\n');
-      resolve(answer.trim());
-    });
-    rl.on('SIGINT', cancel);
-    process.once('SIGINT', cancel);
-  });
-}
 
+try {
 if (!action || action === 'help') { usage(); process.exit(0); }
 if (action === 'create') {
   const name = args[0];
@@ -103,22 +71,35 @@ if (action === 'create') {
 }
 if (action === 'check') {
   const { dir } = manifestFor(args[0]);
-  run('npm', ['test'], dir);
-  run('npm', ['run', 'check'], dir);
+  exec('npm', ['test'], dir);
+  exec('npm', ['run', 'check'], dir);
+  process.exit(0);
 }
 if (action === 'install') {
   const { dir, data } = manifestFor(args[0]);
-  exec('npm', ['pack', '--pack-destination', os.tmpdir()], dir);
-  const tarball = fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith(`${data.packageName}-`) && name.endsWith('.tgz')).sort().at(-1);
-  if (!tarball) fail('npm did not create an adapter package archive');
-  exec('npm', ['install', '-g', '--force', path.join(os.tmpdir(), tarball)], dir);
-  const preserved = `${dir}.pi-install-preserved`;
-  fs.cpSync(dir, preserved, { recursive: true });
+  const packed = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-adapter-pack-'));
   try {
-    exec('pi', ['install', dir], dir);
+    exec('npm', ['pack', '--pack-destination', packed], dir);
+    const archives = fs.readdirSync(packed).filter(name => name.endsWith('.tgz'));
+    if (archives.length !== 1) throw new Error('npm did not create exactly one adapter archive');
+    exec('npm', ['install', '-g', '--force', path.join(packed, archives[0])], dir);
+    // Keep source recovery separate from the directory Pi may replace.
+    const recovery = fs.mkdtempSync(`${dir}.pi-install-preserved-`);
+    const preserved = path.join(recovery, 'source');
+    fs.cpSync(dir, preserved, { recursive: true });
+    try {
+      exec('pi', ['install', dir], dir);
+    } finally {
+      try {
+        if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+        fs.renameSync(preserved, dir);
+        fs.rmdirSync(recovery);
+      } catch {
+        throw new Error(`Could not restore adapter source. Recovery files retained at ${recovery}`);
+      }
+    }
   } finally {
-    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
-    fs.renameSync(preserved, dir);
+    fs.rmSync(packed, { recursive: true, force: true });
   }
   console.log(`Installed adapter ${data.packageName} (provider ${data.id})`);
   console.log(`Configure it with: piw adapter configure ${data.id}`);
@@ -130,26 +111,24 @@ if (action === 'configure') {
   let baseUrl;
   let apiKey;
   let caCert = '';
+  const prompts = createAdapterPrompts();
+  const ask = prompts.ask;
   try {
     baseUrl = await ask(`${data.baseUrlEnv} (base URL): `);
     apiKey = await ask(`${data.apiKeyEnv} (hidden): `, true);
     if (data.caCertEnv) caCert = await ask(`${data.caCertEnv} (optional CA path): `);
   } catch (error) {
-    if (error.code === 'ERR_CONFIG_CANCELLED') {
-      console.error(error.message);
-      process.exit(130);
-    }
+    if (error.code === 'ERR_CONFIG_CANCELLED') error.exitCode = 130;
     throw error;
+  } finally {
+    prompts.close();
   }
   if (!baseUrl || !apiKey) fail('base URL and API key are required');
   if (caCert && !fs.existsSync(caCert.replace(/^~(?=\/)/, os.homedir()))) fail(`CA certificate not found: ${caCert}`);
   const file = configPath(data.id);
-  const lines = [
-    `${data.baseUrlEnv}="${baseUrl.replaceAll('"', '\\"')}"`,
-    `${data.apiKeyEnv}="${apiKey.replaceAll('"', '\\"')}"`,
-  ];
-  if (caCert) lines.push(`${data.caCertEnv}="${caCert.replaceAll('"', '\\"')}"`);
-  fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
+  const values = { [data.baseUrlEnv]: baseUrl, [data.apiKeyEnv]: apiKey };
+  if (caCert) values[data.caCertEnv] = caCert;
+  fs.writeFileSync(file, serializeProviderEnv(values), { mode: 0o600 });
   fs.chmodSync(file, 0o600);
   console.log(`Saved credentials to ${file}`);
   process.exit(0);
@@ -157,7 +136,7 @@ if (action === 'configure') {
 if (action === 'health' || action === 'models') {
   const provider = args[0];
   const { dir, data } = manifestFor(provider);
-  const env = { ...process.env, ...readEnv(provider) };
+  const env = { ...process.env, ...readEnv(data.id) };
   if (data.caCertEnv && env[data.caCertEnv]) env.NODE_EXTRA_CA_CERTS = env[data.caCertEnv].replace(/^~(?=\/)/, os.homedir());
   run('node', ['src/cli.mjs', action], dir, env);
 }
@@ -174,3 +153,7 @@ if (action === 'remove') {
   process.exit(0);
 }
 usage(); process.exit(2);
+} catch (error) {
+  console.error(`Adapter error: ${error.message}`);
+  process.exit(error.exitCode ?? 1);
+}

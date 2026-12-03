@@ -81,12 +81,31 @@ function satisfies(model: any, wanted: Requirements): boolean {
 }
 function capabilityPolicy(): { models: Record<string, any>; stages: Record<string, string[]>; allowUnlistedModels: boolean } {
   const file = workbenchPaths().modelCapabilities;
-  if (!fs.existsSync(file)) return { models: {}, stages: {}, allowUnlistedModels: true };
   try {
     const policy = JSON.parse(fs.readFileSync(file, "utf8"));
-    const models = policy.models ?? policy;
-    return { models, stages: policy.stages ?? {}, allowUnlistedModels: policy.defaults?.allowUnlistedModels === true };
-  } catch { return { models: {}, stages: {}, allowUnlistedModels: false }; }
+    const record = (value: any) => value !== null && typeof value === "object" && !Array.isArray(value);
+    if (!record(policy)) throw new Error();
+    const models = Object.hasOwn(policy, "models") ? policy.models : policy;
+    const stages = policy.stages ?? {};
+    if (!record(models) || !record(stages) || (Object.hasOwn(policy, "stages") && !record(policy.stages))) throw new Error();
+    if (Object.hasOwn(policy, "defaults") && (!record(policy.defaults) ||
+        (Object.hasOwn(policy.defaults, "allowUnlistedModels") && typeof policy.defaults.allowUnlistedModels !== "boolean"))) throw new Error();
+    const capabilities = new Set(Object.values(ROLE_REQUIREMENTS).map(value => value.capability));
+    for (const [key, value] of Object.entries(models) as [string, any][]) {
+      if (!/^[a-z][a-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*(?:\/[A-Za-z0-9][A-Za-z0-9._:-]*)*$/.test(key) || !record(value) ||
+          !Array.isArray(value.capabilities) || !value.capabilities.length || value.capabilities.some((cap: any) => !capabilities.has(cap)) ||
+          !["standard", "strong", "expert"].includes(value.tier) ||
+          (Object.hasOwn(value, "enabled") && typeof value.enabled !== "boolean")) throw new Error();
+    }
+    for (const [cap, list] of Object.entries(stages) as [string, any][]) {
+      if (!capabilities.has(cap as Capability) || !Array.isArray(list) || list.some((key: any) => typeof key !== "string" || !Object.hasOwn(models, key))) throw new Error();
+    }
+    return { models, stages, allowUnlistedModels: policy.defaults?.allowUnlistedModels === true };
+  } catch (error: any) {
+    if (error?.code === "ENOENT") return { models: {}, stages: {}, allowUnlistedModels: true };
+    // Do not include parse errors: they can quote sensitive file contents.
+    throw new Error("Cannot read or validate model capability policy. Fix it before routing (piw model-capabilities validate).");
+  }
 }
 function modelPolicy(model: any): { capabilities?: string[]; tier?: string; enabled?: boolean } {
   const inline = model.workbenchRouting ?? model.routing;
@@ -118,7 +137,7 @@ function choose(ctx: ExtensionContext, wanted: Requirements, excluded = new Set<
   const explicitModel = process.env[MODEL_ENV];
   const policy = capabilityPolicy();
   let candidates = available(ctx).filter((model) => model.provider !== ROUTER_PROVIDER && !excluded.has(`${model.provider}/${model.id}`));
-  if (!policy.allowUnlistedModels && Object.keys(policy.models).length) candidates = candidates.filter((model) => Object.hasOwn(policy.models, `${model.provider}/${model.id}`));
+  if (!policy.allowUnlistedModels) candidates = candidates.filter((model) => Object.hasOwn(policy.models, `${model.provider}/${model.id}`));
   const allowlist = policy.stages[wanted.capability];
   if (allowlist?.length) candidates = candidates.filter((model) => allowlist.includes(`${model.provider}/${model.id}`));
   const declared = candidates.filter((model) => modelPolicy(model).capabilities?.length);
@@ -155,6 +174,8 @@ function choose(ctx: ExtensionContext, wanted: Requirements, excluded = new Set<
 }
 
 function route(request: RouterRequest, ctx: ExtensionContext): ModelRoute<RouterState> {
+  // Validate even on sticky continuations, which otherwise skip choose().
+  capabilityPolicy();
   const failed = request.failed?.model;
   const complexity = request.state?.complexity ?? activeComplexity;
   // Branch-local quarantine for this retry chain, not a global account blacklist.

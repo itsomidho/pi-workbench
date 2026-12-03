@@ -209,6 +209,45 @@ test('capability stage allowlists restrict candidates and fallback', async t => 
   await assert.rejects(h.route(), /No accessible model/);
 });
 
+for (const [label, contents] of [
+  ['invalid JSON', '{fixture-private-invalid'],
+  ['null', 'null'],
+  ['array', '[]'],
+  ['invalid models', JSON.stringify({ models: [] })],
+  ['invalid defaults', JSON.stringify({ models: {}, defaults: { allowUnlistedModels: 'true' } })],
+  ['invalid model capabilities', JSON.stringify({ models: { 'test/general': { capabilities: 'coding', tier: 'strong' } } })],
+  ['invalid stages', JSON.stringify({ models: {}, stages: { coding: 'test/general' } })],
+  ['null stages', JSON.stringify({ models: {}, stages: null })],
+]) {
+  test(`router rejects ${label} policy for user, continuation, retry, and Advisor`, async t => {
+    const h = await harness(t, 'developer');
+    fs.writeFileSync(process.env.PI_MODEL_CAPABILITIES_FILE, contents);
+    for (const request of [
+      {}, { reason: 'continuation', previous: { model: h.general } },
+      { reason: 'retry', failed: { model: h.reasoning } },
+    ]) await assert.rejects(h.route(request), /Cannot read or validate model capability policy/);
+    await assert.rejects(h.tools.get('think_advisor').execute('advisor', { brief: 'Review' }, undefined, undefined, h.ctx),
+      /Cannot read or validate model capability policy/);
+  });
+}
+
+test('an empty restrictive policy denies all models; an explicitly permissive one allows them', async t => {
+  const h = await harness(t, 'developer');
+  const file = process.env.PI_MODEL_CAPABILITIES_FILE;
+  fs.writeFileSync(file, JSON.stringify({ models: {}, defaults: { allowUnlistedModels: false } }));
+  await assert.rejects(h.route(), /No accessible model/);
+  fs.writeFileSync(file, JSON.stringify({ models: {}, defaults: { allowUnlistedModels: true } }));
+  assert.equal((await h.route()).model.id, 'general');
+});
+
+test('legacy bare policies remain usable', async t => {
+  const h = await harness(t, 'developer');
+  fs.writeFileSync(process.env.PI_MODEL_CAPABILITIES_FILE, JSON.stringify({
+    'test/general': { capabilities: ['coding'], tier: 'strong' },
+  }));
+  assert.equal((await h.route()).model.id, 'general');
+});
+
 test('explicit model override still respects role requirements', async t => {
   const h = await harness(t, 'think');
   process.env.PI_ROUTER_MODEL = 'general';

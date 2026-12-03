@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.5.31 - 2026-12-03
+
+- Fail closed on malformed routing policies instead of permitting unapproved providers.
+- Protect hidden API-key input during multiline terminal pastes and disable secret recall through input history.
+- Fix adapter source restoration on failed installs, exact tarball selection, complete validation, piped input, and credential lookup by adapter directory.
+- Share credential parsing across configuration, health checks, and Pi startup.
+- Give newly generated adapters bounded catalog requests and a private last-known-good fallback with explicit stale-data warnings; existing adapters require manual migration.
+
 ## 0.5.30 - 2026-12-02
 
 - Make `think_advisor` honor a directly selected compatible physical model and fail clearly when it cannot satisfy Advisor requirements, avoiding silent provider switches.

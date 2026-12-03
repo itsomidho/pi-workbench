@@ -2,6 +2,7 @@
 import { workbenchPaths } from "./workbench-paths.mjs";
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { parseProviderEnv } from './provider-env.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,10 +55,7 @@ function loadProviderEnv(args) {
   const env = { ...process.env };
   for (const file of files) {
     if (!fs.existsSync(file)) continue;
-    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
-      const match = line.match(/^([A-Z0-9_]+)="((?:[^"\\]|\\.)*)"$/);
-      if (match) env[match[1]] = match[2].replaceAll('\\"', '"').replaceAll('\\\\', '\\');
-    }
+    Object.assign(env, parseProviderEnv(fs.readFileSync(file, 'utf8')));
   }
   const caKey = Object.keys(env).find((key) => /_CA_CERT$/.test(key) && env[key]);
   if (caKey) env.NODE_EXTRA_CA_CERTS = env[caKey].replace(/^~(?=\/)/, process.env.HOME);

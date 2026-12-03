@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { loadCatalog } from "../src/catalog.mjs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const manifest = JSON.parse(fs.readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -35,18 +36,10 @@ function config(env = process.env) {
 async function discoverModels(signal?: AbortSignal) {
   if (manifest.catalog?.enabled === false) return (manifest.models ?? []).map(modelFromCatalog).filter(Boolean);
   const { baseUrl, apiKey } = config();
-  const response = await fetch(`${baseUrl}${manifest.catalog?.path ?? "/models"}`, {
-    headers: { Authorization: `Bearer ${apiKey}`, "x-api-key": apiKey },
-    redirect: "error",
-    signal,
+  return loadCatalog({
+    provider: providerId, baseUrl, apiKey, catalogPath: manifest.catalog?.path ?? "/models",
+    protocol: manifest.protocol, normalize: modelFromCatalog, signal,
   });
-  if (!response.ok) throw new Error(`Model catalog failed with HTTP ${response.status}`);
-  const payload = await response.json();
-  const models = Array.isArray(payload?.data)
-    ? payload.data.map(modelFromCatalog).filter(Boolean)
-    : [];
-  if (!models.length) throw new Error("Provider returned an empty model catalog");
-  return models;
 }
 
 export default async function (pi: ExtensionAPI) {

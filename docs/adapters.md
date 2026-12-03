@@ -86,6 +86,12 @@ $HOME/.config/pi-workbench/providers/example.env
 
 It is mode `0600`. A private/self-signed service should use `*_CA_CERT`; do not disable TLS verification.
 
+### Input and failure handling
+
+`configure` hides the API key in an interactive terminal, including when multiple answers are pasted together. Terminal input history is disabled so later prompts cannot recall secrets. Ctrl+C cancels with exit code 130. Piped answers are read in prompt order (include an empty certificate line when not needed); incomplete input exits nonzero without replacing saved credentials. Avoid putting real keys in shell history.
+
+`adapter check` runs both the package tests and manifest validation, stopping if either fails. Installation uses the exact archive from a private temporary directory. If Pi installation fails, source restoration runs before the failure is reported; if restoration itself fails, the error identifies the retained recovery directory. This source backup does not roll back global npm or Pi registration changes.
+
 ## Health and model discovery
 
 ```fish
@@ -102,6 +108,16 @@ The template supports:
 - static catalogs with `catalog.enabled: false` and a `models` array.
 
 Dynamic adapters are queried during Pi startup and during explicit model refresh. `piw run --list-models` is the most useful end-to-end check because it loads saved provider credentials before starting Pi.
+
+## Catalog resilience (newly generated adapters)
+
+Generated extensions limit catalog requests, including response parsing, to five seconds. A successful response saves normalized model metadata under `$XDG_STATE_HOME/pi-workbench/catalogs` (default `~/.local/state/pi-workbench/catalogs`), with private directories and mode `0600` files. Raw responses and credentials are not stored. Cache filenames are scoped by a hash of the provider, endpoint, API key, catalog path, and protocol.
+
+When discovery fails, a valid last-known-good catalog is used with a **stale catalog** warning and its timestamp. This keeps models selectable; it does not prove inference is available or pricing/capabilities are current. Explicit refresh cancellation is not replaced by a cached success. A first run without a cache still requires the catalog to be reachable. Delete the catalog files to clear saved metadata.
+
+Existing independent adapter packages are **not migrated automatically**. Review and port the generated `src/catalog.mjs` helper and extension integration to them if needed; do not recreate or overwrite existing adapters. Health/model CLI checks remain live checks and do not use the fallback cache. When passed an adapter directory, they resolve saved credentials by the provider ID in its manifest, just as configuration does.
+
+Workbench configure, health, and run commands now share quoted-value parsing: quotes and backslashes round-trip literally. Literal `\n` in a key or certificate path is not a line separator. Older incorrectly escaped values may need reconfiguration.
 
 ## Run with an adapter
 
