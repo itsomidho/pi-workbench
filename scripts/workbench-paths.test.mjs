@@ -24,6 +24,7 @@ test('fresh defaults ignore empty and relative XDG paths without creating files'
     standards: path.join(home, '.config/pi-workbench/standards'),
     tasks: path.join(home, '.local/state/pi-workbench/tasks'),
     think: path.join(home, '.local/state/pi-workbench/think'),
+    memory: path.join(home, '.local/state/pi-workbench/memory'),
   });
   assert.deepEqual(fs.readdirSync(home), []);
 });

@@ -35,6 +35,12 @@ Usage:
   piw adapter models <provider>
   piw adapter list
   piw adapter remove <provider>
+  piw memory inspect <repository>
+  piw memory init <repository> --yes [--attach <project-id>]
+  piw memory projects
+  piw memory import <task-id> --project <project-id> [--confirm <preview-digest>]
+  piw memory search <query> --project <project-id>
+  piw memory doctor
   piw model-capabilities init [path]
   piw model-capabilities list [path]
   piw model-capabilities validate [path]
@@ -93,6 +99,9 @@ if (group === 'domain') {
 // These commands take positional arguments immediately after the command name.
 if (group === 'init' || group === 'init-from-think') {
   run(process.execPath, [path.join(root, 'scripts', group === 'init' ? 'init-project.mjs' : 'create-task-from-think.mjs'), ...[action, ...args].filter(Boolean)]);
+}
+if (group === 'memory') {
+  run(process.execPath, [path.join(root, 'scripts', 'memory-cli.mjs'), ...[action, ...args].filter(Boolean)], { cwd: safeCwd() });
 }
 if (group === 'adapter') {
   run(process.execPath, [path.join(root, 'scripts', 'adapter.mjs'), action, ...args], { cwd: safeCwd() });

@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workbench memory record v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "projectId",
+    "revision",
+    "kind",
+    "title",
+    "summary",
+    "tags",
+    "sources",
+    "createdAt",
+    "updatedAt",
+    "privacy",
+    "reviewState",
+    "evidenceStatus"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "kind": {
+      "enum": [
+        "task-evidence",
+        "knowledge"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "maxLength": 80
+      }
+    },
+    "sources": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "taskId",
+          "artifact",
+          "pointer",
+          "sha256",
+          "recordedAt"
+        ],
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "artifact": {
+            "const": "reports/final.json"
+          },
+          "pointer": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "recordedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+    },
+    "updatedAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+    },
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modelContextSharing",
+        "exportAllowed"
+      ],
+      "properties": {
+        "modelContextSharing": {
+          "const": false
+        },
+        "exportAllowed": {
+          "const": false
+        }
+      }
+    },
+    "reviewState": {
+      "const": "proposed"
+    },
+    "evidenceStatus": {
+      "enum": [
+        "recorded-verified",
+        "recorded-unverified",
+        "contradicted",
+        "unknown"
+      ]
+    },
+    "knowledgeType": {
+      "enum": [
+        "fact",
+        "decision",
+        "procedure",
+        "pitfall"
+      ]
+    },
+    "claim": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "conditions": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "knowledge"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "knowledgeType",
+          "claim",
+          "conditions"
+        ]
+      }
+    }
+  ]
+}

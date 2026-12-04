@@ -24,5 +24,6 @@ export function workbenchPaths(env = process.env, home = env.HOME || os.homedir(
     get standards() { return select('PI_STANDARDS_DIR', path.join(config, 'standards'), legacy('standards')); },
     get tasks() { return select('PI_TASKS_DIR', path.join(state, 'tasks'), legacy('tasks')); },
     get think() { return select('PI_THINK_DIR', path.join(state, 'think'), legacy('think')); },
+    get memory() { return select('PI_MEMORY_DIR', path.join(state, 'memory'), path.join(state, 'memory')); },
   };
 }

@@ -20,6 +20,17 @@ Angle brackets mark required values; square brackets mark optional arguments. Re
 | `piw paths` | Print effective XDG, override, and legacy paths. |
 | `piw update [--check or --yes]` | Inspect or update an archive installation; `--yes` applies the update. |
 
+### Local memory foundation
+
+| Command | Purpose |
+| --- | --- |
+| `piw memory inspect <repository>` | Inspect repository identity and mapping candidates without enrollment. |
+| `piw memory init <repository> --yes [--attach <project-id>]` | Explicitly enroll a repository or attach a matching clone. |
+| `piw memory projects` | List enrolled project identities. |
+| `piw memory import <task-id> --project <project-id> [--confirm <preview-digest>]` | Preview a selected report, then confirm its exact digest to import. |
+| `piw memory search <query> --project <project-id>` | Search one project's imported task evidence locally. |
+| `piw memory doctor` | Probe local SQLite/FTS availability without indexing. |
+
 ### Pi and model routing
 
 | Command | Purpose |
@@ -276,6 +287,10 @@ $HOME/.local/state/pi-workbench/tasks/wordpress/my-site/<date-slug>/reports/fina
 Reports distinguish recorded results, unverified checks, acceptance, risks, and commit/publication/deployment status. Main-session work can use `piw report init <slug> <title>` and `piw report generate <task-directory> <status>` without a framework workflow. See [docs/reports.md](docs/reports.md) for the schema, evidence inputs, privacy limitations, dark UI, and light printing.
 
 Commits, pushes, publishing, merge requests, reset, clean, and other repository actions require explicit user control.
+
+## Proposed local memory
+
+The [task-grounded memory design](docs/memory-design.md) describes an opt-in, project-scoped task search and reviewed knowledge layer. Phase 2 adds explicit, preview-confirmed task-report import and local project-scoped search. **Automatic recall, accepted knowledge, and model-context sharing are not implemented.**
 
 ## Data locations
 

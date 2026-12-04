@@ -1,0 +1,217 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { assertMemorySchema } from './memory-schema.mjs';
+import { ensureDirectory, existingDirectory, readJson, atomicJson, syncDirectory } from './memory-files.mjs';
+import { inspectRepository, resolveIdentity } from './memory-identity.mjs';
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const digest = /^[a-f0-9]{64}$/;
+const now = () => new Date().toISOString();
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const id = value => { if (!uuid.test(value)) throw new Error('Invalid memory identifier'); return value; };
+
+async function withLock(root, fn, timeoutMs = 1500) {
+  const file = path.join(root, '.writer-lock'), start = Date.now();
+  let fd;
+  while (fd === undefined) {
+    try { fd = fs.openSync(file, 'wx', 0o600); }
+    catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const stat = fs.lstatSync(file);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw new Error('Unsafe memory writer lock');
+      if (Date.now() - start >= timeoutMs) throw new Error('Memory writer lock is busy; inspect stale lock before manual removal');
+      await wait(25);
+    }
+  }
+  try {
+    fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, createdAt: now() }));
+    fs.fsyncSync(fd);
+    return await fn();
+  } finally {
+    const owned = fs.fstatSync(fd);
+    fs.closeSync(fd);
+    const current = fs.lstatSync(file);
+    if (current.ino !== owned.ino || current.dev !== owned.dev) throw new Error('Memory writer lock changed; manual recovery required');
+    fs.unlinkSync(file);
+    syncDirectory(root);
+  }
+}
+const location = (root, projectId) => path.join(root, 'projects', id(projectId));
+function projectDirectories(root, projectId) {
+  const projects = ensureDirectory(path.join(root, 'projects'));
+  const dir = ensureDirectory(path.join(projects, id(projectId)));
+  return { dir, records: ensureDirectory(path.join(dir, 'records')) };
+}
+function registry(root) { return readJson(path.join(root, 'registry.json'), 'registry'); }
+function settings(root) { return readJson(path.join(root, 'settings.json'), 'settings'); }
+function requireEnabled(root) {
+  if (!settings(root).enabled) throw new Error('Memory is disabled in settings.json');
+}
+function requireNoWriter(root) {
+  try { fs.lstatSync(path.join(root, '.writer-lock')); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  throw new Error('Memory writer lock is present; retry or inspect stale lock');
+}
+function requireProject(root, projectId) {
+  const data = registry(root);
+  const project = data.projects.find(p => p.id === id(projectId));
+  if (!project) throw new Error('Unknown memory project');
+  return project;
+}
+function tombstones(dir) { return readJson(path.join(dir, 'tombstones.json'), 'tombstones'); }
+
+export async function initializeMemory(root) {
+  root = ensureDirectory(root);
+  return withLock(root, () => {
+    const projects = ensureDirectory(path.join(root, 'projects'));
+    const entries = [['registry', { schemaVersion: 1, revision: 0, projects: [] }],
+      ['settings', { schemaVersion: 1, enabled: true, automaticRecall: false, modelContextSharing: false }]];
+    const present = entries.map(([name]) => {
+      try { fs.lstatSync(path.join(root, `${name}.json`)); return true; }
+      catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+    });
+    if (present.some(Boolean) && !present.every(Boolean)) throw new Error('Incomplete memory initialization; inspect files before manual recovery');
+    if (!present.some(Boolean) && (fs.readdirSync(projects).length || fs.readdirSync(root).some(name => !['projects', '.writer-lock'].includes(name)))) {
+      throw new Error('Unrecognized or incomplete memory storage; refusing to reset it');
+    }
+    for (const [name, initial] of entries) {
+      const file = path.join(root, `${name}.json`);
+      if (present.every(Boolean)) readJson(file, name); else atomicJson(file, initial, name);
+    }
+    return root;
+  });
+}
+// Registry metadata is available for inspection even while content access is blocked.
+export function listProjects(root) { root = existingDirectory(root); settings(root); return registry(root).projects; }
+export async function enrollProject(root, identity, { attachTo } = {}) {
+  root = ensureDirectory(root);
+  return withLock(root, () => {
+    requireEnabled(root);
+    const verified = inspectRepository(identity.root);
+    if (identity.root !== verified.root || identity.commonDir !== verified.commonDir || identity.remote !== verified.remote || Object.keys(identity).length !== 3) {
+      throw new Error('Repository identity changed or is not canonical; inspect it again');
+    }
+    const data = registry(root), match = resolveIdentity(data.projects, identity);
+    if (match.status === 'ambiguous') throw new Error('Ambiguous project identity');
+    if (match.status === 'matched') {
+      if (attachTo && attachTo !== match.projectId) throw new Error('Identity already belongs to another project');
+      const dir = existingDirectory(location(root, match.projectId));
+      existingDirectory(path.join(dir, 'records'));
+      tombstones(dir);
+      return match.projectId;
+    }
+    if (match.status === 'confirmation-required' && !attachTo) throw new Error('Matching remote needs explicit project mapping');
+    let project;
+    if (attachTo) {
+      project = data.projects.find(item => item.id === id(attachTo));
+      if (!project || !match.candidates.includes(attachTo)) throw new Error('Project mapping does not match a remote candidate');
+    } else {
+      project = { id: randomUUID(), identities: [], createdAt: now() };
+      data.projects.push(project);
+    }
+    project.identities.push(identity);
+    const dirs = projectDirectories(root, project.id);
+    const file = path.join(dirs.dir, 'tombstones.json');
+    if (attachTo) readJson(file, 'tombstones');
+    else atomicJson(file, { schemaVersion: 1, recordIds: [], sourceDigests: [] }, 'tombstones');
+    data.revision++;
+    atomicJson(path.join(root, 'registry.json'), data, 'registry');
+    return project.id;
+  });
+}
+export function requireReadableProject(root, projectId) {
+  root = existingDirectory(root);
+  requireNoWriter(root);
+  requireEnabled(root);
+  requireProject(root, projectId);
+  requireNoWriter(root);
+  return root;
+}
+export function readRecord(root, projectId, recordId) {
+  root = requireReadableProject(root, projectId);
+  // Validate directory components before opening a file; do not follow symlinks.
+  const dir = existingDirectory(location(root, projectId));
+  const dirs = { dir, records: existingDirectory(path.join(dir, 'records')) }, marks = tombstones(dir);
+  if (marks.recordIds.includes(id(recordId))) throw new Error('Memory record is excluded');
+  const record = readJson(path.join(dirs.records, `${id(recordId)}.json`), 'record');
+  if (record.projectId !== projectId || record.id !== recordId || record.sources.some(s => marks.sourceDigests.includes(s.sha256))) throw new Error('Memory record is excluded or belongs to another project');
+  // A writer may have started or completed while this reader was loading data.
+  requireNoWriter(root);
+  const latest = tombstones(dir);
+  if (latest.recordIds.includes(recordId) || record.sources.some(s => latest.sourceDigests.includes(s.sha256))) throw new Error('Memory record is excluded');
+  return record;
+}
+export function listRecordIds(root, projectId) {
+  root = requireReadableProject(root, projectId);
+  const dir = existingDirectory(location(root, projectId));
+  const records = existingDirectory(path.join(dir, 'records'));
+  const marks = tombstones(dir);
+  const ids = fs.readdirSync(records).filter(name => name.endsWith('.json')).map(name => name.slice(0, -5));
+  if (ids.length > 10000 || ids.some(value => !uuid.test(value))) throw new Error('Invalid or excessive memory records');
+  requireNoWriter(root);
+  return ids.filter(value => !marks.recordIds.includes(value));
+}
+export async function writeDraft(root, projectId, record, expectedRevision = 0) {
+  root = ensureDirectory(root);
+  return withLock(root, () => {
+    requireEnabled(root); requireProject(root, projectId);
+    assertMemorySchema('record', record);
+    const dirs = projectDirectories(root, projectId), marks = tombstones(dirs.dir);
+    const recordId = id(record.id);
+    if (record.projectId !== projectId || marks.recordIds.includes(recordId) || record.sources.some(s => marks.sourceDigests.includes(s.sha256))) throw new Error('Record is excluded or belongs to another project');
+    const file = path.join(dirs.records, `${recordId}.json`);
+    let previous = null;
+    try { previous = readJson(file, 'record'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if ((previous?.revision ?? 0) !== expectedRevision || record.revision !== expectedRevision + 1 ||
+        (previous && (previous.id !== recordId || previous.projectId !== projectId || previous.createdAt !== record.createdAt))) throw new Error('Memory record revision conflict');
+    atomicJson(file, record, 'record');
+    return record;
+  });
+}
+export async function excludeRecord(root, projectId, recordId, sourceDigest) {
+  root = ensureDirectory(root);
+  if (sourceDigest !== undefined && !digest.test(sourceDigest)) throw new Error('Invalid source digest');
+  return withLock(root, () => {
+    settings(root); requireProject(root, projectId);
+    const dirs = projectDirectories(root, projectId), marks = tombstones(dirs.dir);
+    if (!marks.recordIds.includes(id(recordId))) marks.recordIds.push(recordId);
+    if (sourceDigest && !marks.sourceDigests.includes(sourceDigest)) marks.sourceDigests.push(sourceDigest);
+    // Publish exclusion first; even a crash before file removal cannot resurrect it.
+    atomicJson(path.join(dirs.dir, 'tombstones.json'), marks, 'tombstones');
+    fs.rmSync(path.join(dirs.records, `${recordId}.json`), { force: true });
+    syncDirectory(dirs.records);
+  });
+}
+export function memoryStorageStatus(root) {
+  try { root = existingDirectory(root); }
+  catch (error) {
+    return { initialized: false, enabled: null, writerLockPresent: false,
+      problems: error.code === 'ENOENT' ? [] : ['Unsafe or inaccessible memory directory'] };
+  }
+  let writerLockPresent = false;
+  try { fs.lstatSync(path.join(root, '.writer-lock')); writerLockPresent = true; }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  try {
+    const config = settings(root), data = registry(root);
+    for (const project of data.projects) {
+      const dir = existingDirectory(location(root, project.id));
+      existingDirectory(path.join(dir, 'records'));
+      tombstones(dir);
+    }
+    return { initialized: true, enabled: config.enabled, writerLockPresent,
+      problems: writerLockPresent ? ['Writer lock present. It may be active or left by an interrupted process; do not remove without verifying the writer has stopped.'] : [] };
+  } catch {
+    return { initialized: false, enabled: null, writerLockPresent,
+      problems: ['Incomplete, unsupported, or unsafe memory metadata; inspect privately before recovery. No files were changed.'] };
+  }
+}
+export async function sqliteCapability() {
+  try {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(':memory:');
+    try { db.exec('CREATE VIRTUAL TABLE probe USING fts5(content)'); }
+    finally { db.close(); }
+    return { available: true, fts5: true };
+  } catch { return { available: false, fts5: false }; }
+}
