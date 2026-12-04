@@ -14,6 +14,8 @@ function usage() {
   console.log(`Pi Workbench ${version}
 
 Usage:
+  piw [Pi options...]
+  piw -- <prompt> [more prompts...]
   piw report init <slug> <title>
   piw report generate <task-directory> [status] [details.json]
   piw domain list
@@ -54,7 +56,9 @@ Usage:
   piw update [--check|--yes]
   piw run [pi arguments...]
   piw version
-  piw help`);
+  piw help
+
+Run piw run --help for Pi's full option reference.`);
 }
 
 function loadProviderEnv(args) {
@@ -81,14 +85,28 @@ function run(command, args = [], options = {}) {
   process.exit(result.status ?? 1);
 }
 
-const [group, action, ...args] = process.argv.slice(2);
-if (!group || group === 'help' || group === '--help' || group === '-h') {
+function launchPi(piArgs) {
+  const separator = piArgs.indexOf('--');
+  const optionArgs = separator < 0 ? piArgs : piArgs.slice(0, separator);
+  run('pi', [
+    ...(optionArgs.some((value) => value === '--model' || value.startsWith('--model=')) ? [] : ['--model', 'router/auto']),
+    ...piArgs,
+  ], { cwd: safeCwd(), env: loadProviderEnv(optionArgs) });
+}
+
+const argv = process.argv.slice(2);
+const [group, action, ...args] = argv;
+if (group === 'help' || group === '--help' || group === '-h') {
   usage();
   process.exit(0);
 }
 if (group === 'version' || group === '--version' || group === '-v') {
   console.log(version);
   process.exit(0);
+}
+// Do not send an unknown Workbench subcommand to Pi as a prompt.
+if (group === undefined || group.startsWith('-') || group.startsWith('@') || group === 'run') {
+  launchPi(group === 'run' ? argv.slice(1) : argv);
 }
 if (group === 'paths' && !action) {
   console.log(JSON.stringify(workbenchPaths(), null, 2));
@@ -113,16 +131,6 @@ if (group === 'adapter') {
 if (group === 'model-capabilities') {
   run(process.execPath, [path.join(root, 'scripts', 'model-capabilities.mjs'), action, ...args], { cwd: safeCwd() });
 }
-if (group === 'run') {
-  const piArgs = process.argv.slice(3);
-  const separator = piArgs.indexOf('--');
-  const optionArgs = separator < 0 ? piArgs : piArgs.slice(0, separator);
-  run('pi', [
-    ...(optionArgs.some((value) => value === '--model' || value.startsWith('--model=')) ? [] : ['--model', 'router/auto']),
-    ...piArgs,
-  ], { cwd: safeCwd(), env: loadProviderEnv(optionArgs) });
-}
-
 switch (`${group}:${action ?? ''}`) {
   case 'init:':
     run(process.execPath, ['scripts/init-project.mjs', ...args]);
@@ -165,9 +173,6 @@ switch (`${group}:${action ?? ''}`) {
   case 'update:--check':
   case 'update:--yes':
     run(process.execPath, ['scripts/update.mjs', ...(action === '--check' || action === '--yes' ? [action, ...args] : args)]);
-    break;
-  case 'run:':
-    run('pi', ['--model', 'router/auto', ...args], { cwd: safeCwd() });
     break;
   default:
     console.error(`Unknown command: ${group}${action ? ` ${action}` : ''}`);

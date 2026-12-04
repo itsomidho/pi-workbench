@@ -13,7 +13,7 @@ Workbench is ready for controlled use only when its runtime, domain, approval, m
 | `piw check` | Validate the bundled Workbench files. |
 | `piw paths` | Print effective XDG, override, and legacy paths. |
 | `piw domain check` | Validate manifests and resources. |
-| `piw run --models 'provider/model-a,provider/model-b'` | Limit the models available in this session. |
+| `piw --models 'provider/model-a,provider/model-b'` | Limit the models available in this session. |
 | `piw model-capabilities validate [path]` | Check policy structure without contacting providers. |
 | `/think <request>` | Discuss and approve a plan. |
 | `go` | Start the exact already-approved managed task if identified in the latest handoff; otherwise pass through as chat. |
@@ -41,13 +41,13 @@ A provider can return a healthy catalog containing models that its account guard
 
 ```bash
 # Replace the example IDs with models approved for your account.
-piw run --model provider-a/model-id
-piw run --models 'provider-a/model-id'
+piw --model provider-a/model-id
+piw --models 'provider-a/model-id'
 # Or multiple approved candidates for fallback inside that scope:
-piw run --models 'provider-a/model-id,provider-b/model-id'
+piw --models 'provider-a/model-id,provider-b/model-id'
 ```
 
-`piw run` defaults to `router/auto`; scoped candidates must still satisfy the requested role's capability metadata. Confirm with `router_set_role({ role: "think" })` and `router_status({})` (or `/router-role think` and `/router-status`) in the actual session, and record assistant physical `provider/model`, not just the virtual selection. The router avoids every failed candidate in a retry chain; Pi controls retry eligibility and limits. A failed catalog/account combination can exhaust retries without reaching an accessible model. JSON/RPC process or command success does not imply a successful model response: inspect `stopReason` and `errorMessage`.
+`piw` defaults to `router/auto`; scoped candidates must still satisfy the requested role's capability metadata. Confirm with `router_set_role({ role: "think" })` and `router_status({})` (or `/router-role think` and `/router-status`) in the actual session, and record assistant physical `provider/model`, not just the virtual selection. The router avoids every failed candidate in a retry chain; Pi controls retry eligibility and limits. A failed catalog/account combination can exhaust retries without reaching an accessible model. JSON/RPC process or command success does not imply a successful model response: inspect `stopReason` and `errorMessage`.
 
 ## Controlled end-to-end smoke
 

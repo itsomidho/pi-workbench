@@ -11,7 +11,7 @@
 | `piw check` | Validate the bundled Workbench files. |
 | `piw paths` | Print effective XDG, override, and legacy paths. |
 | `piw update [--check or --yes]` | Inspect or update an archive installation; `--yes` applies the update. |
-| `piw run [Pi arguments…]` | Start Pi in the current project using `router/auto` by default. |
+| `piw [Pi options…]` | Start Pi in the current project using `router/auto` by default. |
 | `pi list` | Show packages registered with Pi. |
 
 `piw update` without flags reports available versions; use `--check` for a check-only exit and `--yes` to apply. Git-linked source installations are updated with Git, not `piw update`.
@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/main/install
 Run the same command again to update a recognized archive installation. For a fresh install pinned to a specific release, use the tagged script:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/v0.5.32/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/v0.5.33/install.sh | bash
 ```
 
 The tagged script installs the release named in its URL on a fresh device. With an existing archive installation, the daily command checks GitHub for the latest published release. Download the script separately if you want to inspect it or pass a different published tag.

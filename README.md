@@ -39,10 +39,12 @@ Angle brackets mark required values; square brackets mark optional arguments. Re
 
 | Command | Purpose |
 | --- | --- |
-| `piw run [Pi arguments…]` | Start Pi in the current project using `router/auto` by default. |
-| `piw run --models 'provider/model-a,provider/model-b'` | Limit the models available in this session. |
-| `piw run --model provider/model-id` | Select one physical model directly. |
-| `piw run --list-models [search]` | List available models and exit. |
+| `piw [Pi options…]` | Start Pi in the current project using `router/auto` by default. |
+| `piw -- <prompt> [more prompts…]` | Forward positional prompts to Pi. |
+| `piw run [Pi arguments…]` | Compatibility alias for launching Pi; `piw run --help` shows Pi’s options. |
+| `piw --models 'provider/model-a,provider/model-b'` | Limit the models available in this session. |
+| `piw --model provider/model-id` | Select one physical model directly. |
+| `piw --list-models [search]` | List available models and exit. |
 | `piw model-capabilities help` | Show policy command help. |
 | `piw model-capabilities init [path] [--force]` | Create a policy interactively and print the saved JSON. To replace a file, specify its path before `--force`. |
 | `piw model-capabilities list [path]` | Display saved models and stage allowlists. |
@@ -124,7 +126,7 @@ The assistant can also call `router_set_role`, `router_status`, and `think_advis
 | Nuxt | `/skill:nuxt-guide`, `/skill:nuxt-development` |
 | WordPress | `/skill:wordpress-guide`, `/skill:wordpress-development`, `/skill:merge-request-review` |
 
-`piw run` forwards other supported Pi options. Run `piw run --help` for Pi's complete flag reference. See [domain and task commands](docs/domains.md#workbench-commands) and [model selection examples](docs/model-router-usage.md#session-model-scope) for details.
+`piw` forwards Pi options (for example, `piw --no-session`) and `@file` arguments. Use `piw -- "your prompt"` to pass a positional prompt explicitly. `piw --help` shows Workbench help; `piw run --help` shows Pi’s full flag reference. See [domain and task commands](docs/domains.md#workbench-commands) and [model selection examples](docs/model-router-usage.md#session-model-scope) for details.
 
 ## Requirements
 
@@ -144,7 +146,7 @@ curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/main/install
 Run the same command again to update a recognized archive installation. For a fresh install pinned to a specific release, use the tagged script:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/v0.5.32/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/v0.5.33/install.sh | bash
 ```
 
 Download the script separately if you want to inspect it before running. The daily installer refuses Git checkouts, symlinks, and unrelated directories.
@@ -173,23 +175,23 @@ piw version
 
 ## Run Pi
 
-Use `piw run` for normal Workbench usage. It preserves the current project directory and loads saved provider environment files before starting Pi.
+Use `piw` for normal Workbench usage. It preserves the current project directory and loads saved provider environment files before starting Pi.
 
 ```fish
 cd "$HOME/projects/my-project"
-piw run
+piw
 ```
 
 Use a specific provider and model (replace the sample ID):
 
 ```fish
-piw run --model provider-a/model-id
+piw --model provider-a/model-id
 ```
 
 Limit the models available to the router for this session (replace both model IDs):
 
 ```bash
-piw run --models 'provider-a/model-id,provider-b/model-id'
+piw --models 'provider-a/model-id,provider-b/model-id'
 ```
 
 The saved policy still filters these candidates by stage. `--models` does not edit that policy or set priority. See [session model scope](docs/model-router-usage.md#session-model-scope).
@@ -197,19 +199,19 @@ The saved policy still filters these candidates by stage. `--models` does not ed
 List models from configured adapters:
 
 ```fish
-piw run --list-models
+piw --list-models
 ```
 
-Direct `pi` does not load Workbench provider files. Use `piw run` unless you intentionally provide provider variables yourself.
+Direct `pi` does not load Workbench provider files. Use `piw` unless you intentionally provide provider variables yourself.
 
 ## Model routing
 
-`router/auto` is the default model selected by `piw run`. It chooses from models exposed by Pi and installed adapters using capability requirements such as tools, reasoning, vision, and context window.
+`router/auto` is the default model selected by `piw`. It chooses from models exposed by Pi and installed adapters using capability requirements such as tools, reasoning, vision, and context window.
 
 ```fish
-PI_ROUTER_TRACE=1 piw run
-PI_ROUTER_ROLE=debugger piw run
-PI_ROUTER_PROVIDER=openai-codex piw run
+PI_ROUTER_TRACE=1 piw
+PI_ROUTER_ROLE=debugger piw
+PI_ROUTER_PROVIDER=openai-codex piw
 ```
 
 Configure optional role-specific model allowlists with the `piw model-capabilities` commands:

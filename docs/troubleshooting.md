@@ -9,8 +9,8 @@
 | `piw check` | Validate the bundled Workbench files. |
 | `piw paths` | Print effective XDG, override, and legacy paths. |
 | `pi list` | Check what Pi packages are registered. |
-| `piw run --list-models [search]` | List available models and exit. |
-| `piw run --models 'provider/model-a,provider/model-b'` | Limit the models available in this session. |
+| `piw --list-models [search]` | List available models and exit. |
+| `piw --models 'provider/model-a,provider/model-b'` | Limit the models available in this session. |
 | `piw model-capabilities validate [path]` | Check policy structure without contacting providers. |
 | `piw adapter check <path>` | Validate a local adapter package. |
 | `piw adapter install <path>` | Install and register an adapter. |
@@ -30,7 +30,7 @@ piw version
 piw doctor
 piw check
 pi list
-piw run --list-models
+piw --list-models
 ```
 
 For a configured provider adapter (replace `example` with its name):
@@ -64,7 +64,7 @@ piw adapter install "$HOME/.pi-adapters/pi-example"
 pi list
 ```
 
-`pi list` shows packages. `piw run --list-models` shows provider models. Provider environment files are loaded by `piw run`; do not put API keys in `models.json`, project files, shell history, or screenshots.
+`pi list` shows packages. `piw --list-models` shows provider models. Provider environment files are loaded by `piw`; do not put API keys in `models.json`, project files, shell history, or screenshots.
 
 ## Model refresh fails
 
@@ -73,7 +73,7 @@ Separate the layers:
 ```text
 health       endpoint/auth/TLS check
 models       adapter catalog check
-piw run      Pi registration plus catalog discovery
+piw          Pi registration plus catalog discovery
 router       capability filtering and selection
 ```
 
@@ -128,7 +128,7 @@ Always start Pi from the project directory:
 
 ```fish
 cd "$HOME/projects/my-project"
-piw run
+piw
 ```
 
 Inside Pi, check with:
@@ -137,7 +137,7 @@ Inside Pi, check with:
 ! pwd
 ```
 
-`piw run` preserves the caller's working directory; `cd` into the project before starting it.
+`piw` preserves the caller's working directory; `cd` into the project before starting it.
 
 ## Container differences
 

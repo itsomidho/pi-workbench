@@ -15,8 +15,8 @@ A provider adapter is an independent Pi package that registers a provider, disco
 | `piw adapter list` | List providers with saved environment files. |
 | `piw adapter remove <provider>` | Delete the local provider environment file; the adapter package stays installed. |
 | `piw adapter help` | Show adapter command help. |
-| `piw run --provider <provider> --model <model-id>` | Load a configured provider and select its model directly. |
-| `piw run --list-models [search]` | List available models and exit. |
+| `piw --provider <provider> --model <model-id>` | Load a configured provider and select its model directly. |
+| `piw --list-models [search]` | List available models and exit. |
 
 ## Rules
 
@@ -107,7 +107,7 @@ The template supports:
 - dynamic custom paths such as `/v1/models`;
 - static catalogs with `catalog.enabled: false` and a `models` array.
 
-Dynamic adapters are queried during Pi startup and during explicit model refresh. `piw run --list-models` is the most useful end-to-end check because it loads saved provider credentials before starting Pi.
+Dynamic adapters are queried during Pi startup and during explicit model refresh. `piw --list-models` is the most useful end-to-end check because it loads saved provider credentials before starting Pi.
 
 ## Catalog resilience (newly generated adapters)
 
@@ -121,24 +121,24 @@ Workbench configure, health, and run commands now share quoted-value parsing: qu
 
 ## Run with an adapter
 
-Use `piw run`, not bare `pi`, for saved Workbench credentials:
+Use `piw`, not bare `pi`, for saved Workbench credentials:
 
 ```fish
 cd "$HOME/projects/my-project"
 # Replace model-id with an ID from the catalog.
-piw run --provider example --model model-id
+piw --provider example --model model-id
 ```
 
 List every model visible to Pi:
 
 ```fish
-piw run --list-models
+piw --list-models
 ```
 
 Use the router:
 
 ```fish
-PI_ROUTER_TRACE=1 piw run
+PI_ROUTER_TRACE=1 piw
 ```
 
 Bare `pi --list-models` only works for a provider when its environment variables are already present in the shell. It does not automatically read Workbench `.env` files.
@@ -157,7 +157,7 @@ reasoning
 vision
 ```
 
-`router/auto` filters models by these values. A model can appear in `piw run --list-models` but still be rejected for a role that requires tools, reasoning, vision, or a larger context window.
+`router/auto` filters models by these values. A model can appear in `piw --list-models` but still be rejected for a role that requires tools, reasoning, vision, or a larger context window.
 
 ## Remove or repair
 
@@ -179,4 +179,4 @@ piw adapter health example
 piw adapter models example
 ```
 
-Do not edit Pi's `models.json` to register a dynamic Workbench adapter. The adapter extension and `piw run` are the source of truth.
+Do not edit Pi's `models.json` to register a dynamic Workbench adapter. The adapter extension and `piw` are the source of truth.

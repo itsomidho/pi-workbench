@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.5.33 - 2026-12-05
+
+- Start Pi with bare `piw` or direct Pi flags such as `piw --list-models`. Keep `piw run` as a compatibility alias and Workbench subcommands unchanged.
+- Preserve the current project, saved provider credentials and the `router/auto` default. Use `piw -- "your prompt"` for a positional prompt; unknown Workbench commands still fail rather than being forwarded.
+
 ## 0.5.32 - 2026-12-05
 
 - Add opt-in, project-scoped local task memory with private storage and explicit repository enrollment.

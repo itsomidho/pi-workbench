@@ -6,10 +6,10 @@ Pi Workbench provides the virtual model `router/auto`. It selects a physical mod
 
 | Command | Purpose |
 | --- | --- |
-| `piw run [Pi arguments…]` | Start Pi in the current project using `router/auto` by default. |
-| `piw run --models 'provider/model-a,provider/model-b'` | Limit the models available in this session. |
-| `piw run --model provider/model-id` | Select one physical model directly. |
-| `piw run --list-models [search]` | List available models and exit. |
+| `piw [Pi options…]` | Start Pi in the current project using `router/auto` by default. |
+| `piw --models 'provider/model-a,provider/model-b'` | Limit the models available in this session. |
+| `piw --model provider/model-id` | Select one physical model directly. |
+| `piw --list-models [search]` | List available models and exit. |
 | `piw model-capabilities init [path] [--force]` | Create a policy interactively and print the saved JSON. To replace a file, specify its path before `--force`. |
 | `piw model-capabilities list [path]` | Display saved models and stage allowlists. |
 | `piw model-capabilities validate [path]` | Check policy structure without contacting providers. |
@@ -21,22 +21,22 @@ Pi Workbench provides the virtual model `router/auto`. It selects a physical mod
 
 ```fish
 cd "$HOME/projects/my-project"
-piw run
+piw
 ```
 
-`piw run` starts Pi with `router/auto` unless a model is explicitly provided. It loads all configured provider env files so dynamic adapter catalogs can be discovered.
+`piw` starts Pi with `router/auto` unless a model is explicitly provided. It loads configured provider environment files so dynamic adapter catalogs can be discovered. `piw run` remains a compatibility alias; use `piw run --help` for Pi’s options.
 
 List the catalog first:
 
 ```fish
-piw run --list-models
+piw --list-models
 ```
 
 Run one known model directly:
 
 ```fish
 # Replace provider-a/model-id with an exact catalog entry.
-piw run --model provider-a/model-id
+piw --model provider-a/model-id
 ```
 
 ## Role requirements
@@ -44,10 +44,10 @@ piw run --model provider-a/model-id
 Set a role when a stage needs a capability profile:
 
 ```fish
-PI_ROUTER_ROLE=planner piw run
-PI_ROUTER_ROLE=debugger piw run
-PI_ROUTER_ROLE=code-reviewer piw run
-PI_ROUTER_ROLE=qa piw run
+PI_ROUTER_ROLE=planner piw
+PI_ROUTER_ROLE=debugger piw
+PI_ROUTER_ROLE=code-reviewer piw
+PI_ROUTER_ROLE=qa piw
 ```
 
 `PI_ROUTER_ROLE` initializes the role when the extension loads. An explicit `/router-role <role>` command overrides that initial role for the current runtime; it does not rewrite the environment. Reloading starts from the environment again. Unknown roles fail explicitly rather than silently selecting the default.
@@ -117,17 +117,17 @@ When a stage allowlist exists, the router only considers those models. Otherwise
 
 ## Session model scope
 
-`piw run` forwards `--models` to Pi. This option limits the models available to the session; it does not edit the saved policy or set priority. Use a comma-separated list with exact provider/model IDs for predictable results. Pi also accepts fuzzy names and glob patterns.
+`piw` forwards `--models` to Pi. This option limits the models available to the session; it does not edit the saved policy or set priority. Use a comma-separated list with exact provider/model IDs for predictable results. Pi also accepts fuzzy names and glob patterns.
 
 ```bash
 # Show the current catalog without starting a chat.
-piw run --list-models
+piw --list-models
 
 # Scope this session; replace the sample IDs with your approved models.
-piw run --models 'provider-a/model-id,provider-b/model-id'
+piw --models 'provider-a/model-id,provider-b/model-id'
 
 # Select a single physical model directly instead of using the router.
-piw run --model provider-a/model-id
+piw --model provider-a/model-id
 ```
 
 With `router/auto`, the effective candidates are the available models in the session scope that are permitted by the saved policy and meet the current role and complexity requirements. For example, a model allowed only for planning cannot be selected for coding just because it is in `--models`. Include each intended fallback in the scope; Pi must schedule a retry before the router tries an alternative. If no scope is supplied, the router starts from Pi's available catalog. Check the active role with `/router-status` and use `PI_ROUTER_TRACE=1` to see selections.
@@ -135,9 +135,9 @@ With `router/auto`, the effective candidates are the available models in the ses
 ## Restrict selection
 
 ```fish
-PI_ROUTER_PROVIDER=openai-codex piw run
-PI_ROUTER_MODEL=provider-a/model-id piw run
-PI_ROUTER_TRACE=1 piw run
+PI_ROUTER_PROVIDER=openai-codex piw
+PI_ROUTER_MODEL=provider-a/model-id piw
+PI_ROUTER_TRACE=1 piw
 ```
 
 `PI_ROUTER_PROVIDER` and `PI_ROUTER_MODEL` are explicit user choices. `PI_ROUTER_TRACE=1` prints the selected provider and model but never credentials.
@@ -146,9 +146,9 @@ Catalog entries can be inaccessible under the provider account's guardrails even
 
 ```fish
 # Example: route only within a model verified for this installation/account.
-piw run --models 'openai-codex/<approved-model>'
+piw --models 'openai-codex/<approved-model>'
 # Multiple approved candidates allow fallback inside that scope.
-piw run --models 'provider/model-one,provider/model-two'
+piw --models 'provider/model-one,provider/model-two'
 ```
 
 Workbench excludes every failed candidate in the current retry chain and resets that branch-local list for the next user request. Pi controls which errors trigger retries and how many retries occur. Check assistant response metadata (`stopReason`, `errorMessage`, physical `provider/model`) when evaluating JSON/RPC runs: a successful process/command response alone does not establish successful model work.
@@ -167,29 +167,29 @@ Workbench excludes every failed candidate in the current retry chain and resets 
    # Replace example with the configured adapter name.
    piw adapter health example
    piw adapter models example
-   piw run --list-models
+   piw --list-models
    ```
 
 3. Run one model directly:
 
    ```fish
    # Replace provider-a/model-id with the exact ID to test.
-   piw run --model provider-a/model-id
+   piw --model provider-a/model-id
    ```
 
 4. Retry `router/auto` with tracing:
 
    ```fish
-   PI_ROUTER_TRACE=1 piw run
+   PI_ROUTER_TRACE=1 piw
    ```
 
 If direct execution works but routing fails, fix model capability metadata or select a model explicitly. Do not change credentials first.
 
-## Direct `pi` versus `piw run`
+## Direct `pi` versus `piw`
 
 ```text
 pi --model router/auto       Pi starts with its current shell/environment
-piw run                      Pi starts from the current project and loads Workbench provider env files
+piw                          Pi starts from the current project and loads Workbench provider env files
 ```
 
-Use `piw run` for configured adapters. Use bare `pi` only when you intentionally manage provider environment variables yourself.
+Use `piw` for configured adapters. Use bare `pi` only when you intentionally manage provider environment variables yourself.

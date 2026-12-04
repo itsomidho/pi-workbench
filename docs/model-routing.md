@@ -6,8 +6,8 @@ Workflows request role capabilities, not hardcoded vendor/model identities. `ext
 
 | Command | Purpose |
 | --- | --- |
-| `piw run [Pi arguments…]` | Start Pi in the current project using `router/auto` by default. |
-| `piw run --models 'provider/model-a,provider/model-b'` | Limit the models available in this session. |
+| `piw [Pi options…]` | Start Pi in the current project using `router/auto` by default. |
+| `piw --models 'provider/model-a,provider/model-b'` | Limit the models available in this session. |
 | `piw model-capabilities init [path] [--force]` | Create a policy interactively and print the saved JSON. To replace a file, specify its path before `--force`. |
 | `piw model-capabilities list [path]` | Display saved models and stage allowlists. |
 | `piw model-capabilities validate [path]` | Check policy structure without contacting providers. |
@@ -27,7 +27,7 @@ An existing unreadable or malformed model capability policy stops routing, inclu
 - Tool continuations retain the previous physical model unless retrying a failure. A role change applies on the next user request using `router/auto`; it does not reroute an already-running request or a directly selected physical model.
 - If a model capability policy is supplied through `PI_MODEL_CAPABILITIES_FILE`, declared candidates are restricted to the requested work capability and scored by declared tier (`standard`, `strong`, or `expert`). Without that policy, routing remains conservative metadata-based selection and does not claim benchmarked coding/planning quality. If no candidate satisfies the implemented checks, stop with an explanation. Do not silently switch to an inherited model while claiming the requested router analysis ran.
 
-Catalog visibility and credentials do not guarantee that an account/guardrail policy permits a model. Automatic selection only falls back when Pi schedules a retry; non-retryable failures are not automatically retried by Workbench. Retry counts and delays remain Pi's responsibility. Use approved scoped models (`piw run --models 'provider/model-one,provider/model-two'`) when the catalog includes inaccessible candidates. A pinned failed model fails explicitly; Workbench never overrides account guardrails to obtain a response.
+Catalog visibility and credentials do not guarantee that an account/guardrail policy permits a model. Automatic selection only falls back when Pi schedules a retry; non-retryable failures are not automatically retried by Workbench. Retry counts and delays remain Pi's responsibility. Use approved scoped models (`piw --models 'provider/model-one,provider/model-two'`) when the catalog includes inaccessible candidates. A pinned failed model fails explicitly; Workbench never overrides account guardrails to obtain a response.
 
 ## Assistant-callable tools
 

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
+import { serializeProviderEnv } from './provider-env.mjs';
 
 const cli = fileURLToPath(new URL('./piw.mjs', import.meta.url));
 
@@ -34,9 +35,10 @@ test('public command reference covers CLI help and registered Pi commands', () =
   }
   const usage = read('docs/model-router-usage.md');
   assert.match(usage, /^## Session model scope$/m);
+  assert.ok(hasRow('piw [Pi options…]'), 'Missing README default launcher');
   for (const flag of ['--models', '--model', '--list-models']) {
-    assert.ok(hasRow(`piw run ${flag}`), `Missing README option: ${flag}`);
-    assert.ok(usage.includes(`piw run ${flag}`), `Missing router guide option: ${flag}`);
+    assert.ok(hasRow(`piw ${flag}`), `Missing README option: ${flag}`);
+    assert.ok(usage.includes(`piw ${flag}`), `Missing router guide option: ${flag}`);
   }
 });
 
@@ -69,24 +71,35 @@ test('structural checks work from a source path containing spaces', t => {
   assert.match(output, /Portable Pi workbench checks passed/);
 });
 
-test('piw run defaults to router/auto and passes Pi arguments through', t => {
+test('piw launches Pi directly and retains the run alias', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piw-run-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const fakePi = path.join(dir, 'pi');
-  fs.writeFileSync(fakePi, '#!/bin/sh\nprintf "cwd=%s\\n" "$PWD"\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+  const cwd = path.join(dir, 'project with spaces'), providers = path.join(dir, 'providers');
+  fs.mkdirSync(cwd);
+  fs.mkdirSync(providers);
+  fs.writeFileSync(path.join(providers, 'alpha.env'), serializeProviderEnv({ PIW_FIXTURE_ALPHA: 'alpha' }));
+  fs.writeFileSync(path.join(providers, 'beta.env'), serializeProviderEnv({ PIW_FIXTURE_BETA: 'beta' }));
+  fs.writeFileSync(path.join(dir, 'pi'), '#!/bin/sh\nprintf "cwd=%s\\nproviders=%s/%s\\n" "$PWD" "$PIW_FIXTURE_ALPHA" "$PIW_FIXTURE_BETA"\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+  const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, PI_WORKBENCH_CONFIG_DIR: providers, PIW_FIXTURE_ALPHA: '', PIW_FIXTURE_BETA: '' };
+  const invoke = (...args) => execFileSync(process.execPath, [cli, ...args], { encoding: 'utf8', cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
   const cases = [
+    { args: [], forwarded: ['--model', 'router/auto'] },
     { args: ['--no-session'], forwarded: ['--model', 'router/auto', '--no-session'] },
-    { args: ['Explain this fixture'], forwarded: ['--model', 'router/auto', 'Explain this fixture'] },
+    { args: ['--list-models'], forwarded: ['--model', 'router/auto', '--list-models'] },
     { args: ['@brief.md', '--no-session'], forwarded: ['--model', 'router/auto', '@brief.md', '--no-session'] },
-    { args: ['--', '--model', 'literal prompt'], forwarded: ['--model', 'router/auto', '--', '--model', 'literal prompt'] },
-    { args: ['--model', 'example/model', 'Explain this fixture'], forwarded: ['--model', 'example/model', 'Explain this fixture'] },
-    { args: ['--model=example/model', 'Explain this fixture'], forwarded: ['--model=example/model', 'Explain this fixture'] },
+    { args: ['--', '--model', '--provider', 'beta', 'literal prompt'], forwarded: ['--model', 'router/auto', '--', '--model', '--provider', 'beta', 'literal prompt'] },
+    { args: ['--provider', 'alpha', '--model', 'example/model', 'Explain this fixture'], forwarded: ['--provider', 'alpha', '--model', 'example/model', 'Explain this fixture'], selected: 'alpha/' },
+    { args: ['--provider=beta', '--model=example/model', 'Explain this fixture'], forwarded: ['--provider=beta', '--model=example/model', 'Explain this fixture'], selected: '/beta' },
   ];
-  for (const { args, forwarded } of cases) {
-    const output = execFileSync(process.execPath, [cli, 'run', ...args], {
-      encoding: 'utf8',
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, PI_WORKBENCH_CONFIG_DIR: path.join(dir, 'providers') },
-    });
-    assert.deepEqual(output.trim().split('\n'), [`cwd=${process.cwd()}`, ...forwarded], JSON.stringify(args));
+  for (const { args, forwarded, selected = 'alpha/beta' } of cases) {
+    const expected = [`cwd=${cwd}`, `providers=${selected}`, ...forwarded];
+    assert.deepEqual(invoke(...args).trim().split('\n'), expected, JSON.stringify(args));
+    assert.deepEqual(invoke('run', ...args).trim().split('\n'), expected, JSON.stringify(['run', ...args]));
   }
+  assert.deepEqual(invoke('run', '--help').trim().split('\n'), [`cwd=${cwd}`, 'providers=alpha/beta', '--model', 'router/auto', '--help']);
+  assert.match(invoke('run', 'Legacy positional prompt'), /Legacy positional prompt/);
+  assert.match(invoke('--help'), /^Pi Workbench/);
+  assert.match(invoke('--version'), /^\d+\.\d+\.\d+\n$/);
+  assert.equal(JSON.parse(invoke('paths')).providers, providers);
+  assert.throws(() => invoke('memroy'), error => error.status === 2 && /Unknown command: memroy/.test(error.stderr) && !error.stdout.includes('cwd='));
 });
