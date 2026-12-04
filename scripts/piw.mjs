@@ -41,6 +41,8 @@ Usage:
   piw memory import <task-id> --project <project-id> [--confirm <preview-digest>]
   piw memory search <query> --project <project-id>
   piw memory show <record-id> --project <project-id>
+  piw memory propose <evidence-id> --project <project-id> --type <type> --claim <claim> [--confirm <preview-digest>]
+  piw memory accept <note-id> --project <project-id> [--confirm <preview-digest>]
   piw memory forget <record-id> --project <project-id> [--confirm <preview-digest>]
   piw memory doctor
   piw model-capabilities init [path]

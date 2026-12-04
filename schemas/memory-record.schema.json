@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Workbench memory record v1",
+  "title": "Workbench memory record v1 and reviewed knowledge v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,7 +21,7 @@
   ],
   "properties": {
     "schemaVersion": {
-      "const": 1
+      "enum": [1, 2]
     },
     "id": {
       "type": "string",
@@ -125,7 +125,7 @@
       }
     },
     "reviewState": {
-      "const": "proposed"
+      "enum": ["proposed", "accepted"]
     },
     "evidenceStatus": {
       "enum": [
@@ -147,6 +147,25 @@
       "type": "string",
       "maxLength": 2000
     },
+    "basedOn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recordId", "revision", "sha256"],
+      "properties": {
+        "recordId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["acceptedRevision", "acceptedAt"],
+      "properties": {
+        "acceptedRevision": { "type": "integer", "minimum": 1 },
+        "acceptedAt": { "type": "string", "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$" }
+      }
+    },
     "conditions": {
       "type": "array",
       "maxItems": 20,
@@ -157,6 +176,33 @@
     }
   },
   "allOf": [
+    {
+      "if": { "properties": { "schemaVersion": { "const": 1 } } },
+      "then": {
+        "properties": { "reviewState": { "const": "proposed" } },
+        "not": { "anyOf": [{ "required": ["basedOn"] }, { "required": ["review"] }] }
+      }
+    },
+    {
+      "if": { "properties": { "schemaVersion": { "const": 2 } } },
+      "then": {
+        "required": ["basedOn"],
+        "properties": {
+          "kind": { "const": "knowledge" },
+          "evidenceStatus": { "const": "unknown" },
+          "claim": { "maxLength": 1000 },
+          "sources": { "minItems": 1, "maxItems": 1 }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "reviewState": { "const": "accepted" } } },
+      "then": { "required": ["review"] }
+    },
+    {
+      "if": { "properties": { "reviewState": { "const": "proposed" } } },
+      "then": { "not": { "required": ["review"] } }
+    },
     {
       "if": {
         "properties": {

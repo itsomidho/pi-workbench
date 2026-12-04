@@ -13,6 +13,8 @@ import { inspectRepository } from './memory-identity.mjs';
 import { previewImport, confirmImport } from './memory-import.mjs';
 import { searchMemory } from './memory-search.mjs';
 import { showMemoryRecord } from './memory-show.mjs';
+import { previewProposal, confirmProposal, previewAcceptance, confirmAcceptance, knowledgeFreshness } from './memory-knowledge.mjs';
+import { assertMemorySchema } from './memory-schema.mjs';
 
 const cli = fileURLToPath(new URL('./piw.mjs', import.meta.url));
 const memoryCli = fileURLToPath(new URL('./memory-cli.mjs', import.meta.url));
@@ -187,6 +189,162 @@ test('forget does not remove a record if its exclusion cannot be stored', async 
   await assert.rejects(confirmForget(f.root, f.projectId, f.recordId, preview.approvalDigest), /exclusion limit reached/);
   assert.deepEqual(readRecord(f.root, f.projectId, f.recordId), f.record);
   assert.deepEqual(json(f.marks), marks);
+});
+
+const claim = 'A synthetic fixture illustrates a bounded retry policy.';
+async function propose(f, evidenceId = f.recordId, projectId = f.projectId) {
+  const args = [f.root, f.tasks, projectId, evidenceId, 'pitfall', claim];
+  const { approvalDigest } = previewProposal(...args);
+  return confirmProposal(...args, approvalDigest);
+}
+async function accept(f, noteId) {
+  const args = [f.root, f.tasks, f.projectId, noteId];
+  return confirmAcceptance(...args, previewAcceptance(...args).approvalDigest);
+}
+
+test('knowledge CLI requires explicit scoped proposal and acceptance previews', async t => {
+  const f = await fixture(t), input = ['propose', f.recordId, '--project', f.projectId, '--type', 'pitfall', '--claim', claim];
+  const records = path.dirname(f.file), snapshot = fs.readdirSync(records);
+  const proposal = output(f.noSqlite(...input));
+  assert.equal(proposal.record.claim, claim);
+  assert.equal(proposal.record.basedOn.recordId, f.recordId);
+  assert.equal(proposal.record.basedOn.revision, 1);
+  assert.equal(proposal.record.reviewState, 'proposed');
+  assert.deepEqual(fs.readdirSync(records), snapshot);
+  failed(f.run(...input, '--yes'), /Usage/);
+  failed(f.run(...input, '--confirm', 'f'.repeat(64)), /does not match/);
+  const draft = output(f.run(...input, '--confirm', proposal.approvalDigest));
+  assert.equal(draft.id, proposal.record.id);
+  assert.equal(draft.reviewState, 'proposed');
+  assert.equal(output(f.run('show', draft.id, '--project', f.projectId)).freshness.status, 'not-reviewed');
+  const acceptance = ['accept', draft.id, '--project', f.projectId];
+  failed(f.run('accept', draft.id), /Usage/);
+  failed(f.run('accept', draft.id, '--project', f.otherId), /ENOENT/);
+  failed(f.run(...acceptance, '--confirm', proposal.approvalDigest), /does not match/);
+  const { approvalDigest } = output(f.run(...acceptance));
+  assert.equal(readRecord(f.root, f.projectId, draft.id).reviewState, 'proposed');
+  const accepted = output(f.noSqlite(...acceptance, '--confirm', approvalDigest));
+  assert.equal(accepted.revision, 2);
+  assert.equal(accepted.review.acceptedRevision, 1);
+  assert.equal(accepted.reviewState, 'accepted');
+  assert.equal(accepted.evidenceStatus, 'unknown');
+  assert.equal(accepted.privacy.modelContextSharing, false);
+  assert.equal(output(f.run('show', draft.id, '--project', f.projectId)).freshness.status, 'current');
+  failed(f.run(...acceptance, '--confirm', approvalDigest), /does not match/);
+  assert.deepEqual((await searchMemory(f.root, f.tasks, f.projectId, 'bounded retry')).results, []);
+  assert.equal((await searchMemory(f.root, f.tasks, f.projectId, 'timeout')).results.length, 1);
+});
+
+test('proposal omits credentials and cannot adopt another project’s evidence', async t => {
+  const f = await fixture(t);
+  const args = [f.root, f.tasks, f.projectId, f.recordId, 'pitfall'];
+  const result = f.run('propose', f.recordId, '--project', f.projectId, '--type', 'pitfall', '--claim', 'TOKEN=FAKE_FIXTURE_VALUE');
+  failed(result, /may contain credentials/);
+  assert.doesNotMatch(result.stderr, /FAKE_FIXTURE_VALUE/);
+  assert.throws(() => previewProposal(...args, 'a'.repeat(1001)), /1,000 characters/);
+  assert.throws(() => previewProposal(f.root, f.tasks, f.otherId, f.recordId, 'pitfall', claim), /ENOENT/);
+  const original = previewProposal(...args, claim);
+  const other = await f.importTo(f.otherId);
+  await assert.rejects(confirmProposal(f.root, f.tasks, f.otherId, other.recordId, 'pitfall', claim, original.approvalDigest), /does not match/);
+});
+
+test('accepted notes need review after report changes or evidence revisions', async t => {
+  const f = await fixture(t), draft = await propose(f), accepted = await accept(f, draft.id);
+  const show = () => showMemoryRecord(f.root, f.tasks, f.projectId, draft.id);
+  const report = fs.readFileSync(f.reportFile);
+  fs.unlinkSync(f.reportFile);
+  assert.equal(show().freshness.reason, 'report-unavailable');
+  assert.throws(() => previewAcceptance(f.root, f.tasks, f.projectId, draft.id), /report-unavailable/);
+  fs.writeFileSync(f.reportFile, report);
+  fs.appendFileSync(f.reportFile, '\n');
+  assert.equal(show().freshness.reason, 'report-changed');
+  const freshEvidence = await f.importTo(f.projectId);
+  assert.equal(freshEvidence.record.revision, 2);
+  assert.equal(show().freshness.reason, 'evidence-changed');
+  assert.equal(show().reviewState, 'accepted'); // Historical acceptance is preserved, not current.
+  const newDraft = await propose(f);
+  assert.notEqual(newDraft.id, draft.id);
+  assert.equal((await accept(f, newDraft.id)).reviewState, 'accepted');
+  assert.equal(knowledgeFreshness(f.root, f.tasks, accepted).status, 'needs-review');
+});
+
+test('elapsed review intervals require explicit re-review of the same evidence', async t => {
+  const f = await fixture(t), draft = await propose(f), accepted = await accept(f, draft.id);
+  const future = Date.parse(accepted.review.acceptedAt) + 90 * 86400000;
+  assert.equal(knowledgeFreshness(f.root, f.tasks, accepted, future).reason, 'review-expired');
+  const renewed = await accept(f, draft.id);
+  assert.equal(renewed.review.acceptedRevision, 2);
+  assert.equal(renewed.revision, 3);
+});
+
+test('accept checks evidence again under the writer lock', async t => {
+  const f = await fixture(t), draft = await propose(f);
+  const args = [f.root, f.tasks, f.projectId, draft.id], { approvalDigest } = previewAcceptance(...args);
+  const openSync = fs.openSync, lock = path.join(f.root, '.writer-lock');
+  let changed = false;
+  t.mock.method(fs, 'openSync', (file, flags, ...rest) => {
+    if (file === lock && flags === 'wx' && !changed) {
+      changed = true;
+      fs.appendFileSync(f.reportFile, '\n');
+    }
+    return openSync(file, flags, ...rest);
+  });
+  await assert.rejects(confirmAcceptance(...args, approvalDigest), /report-changed/);
+  assert.equal(changed, true);
+  assert.equal(readRecord(f.root, f.projectId, draft.id).reviewState, 'proposed');
+});
+
+test('accept rejects a changed draft even when its revision number is unchanged', async t => {
+  const f = await fixture(t), draft = await propose(f);
+  const args = [f.root, f.tasks, f.projectId, draft.id], { approvalDigest } = previewAcceptance(...args);
+  const openSync = fs.openSync, lock = path.join(f.root, '.writer-lock');
+  const file = path.join(path.dirname(f.file), `${draft.id}.json`);
+  let changed = false;
+  t.mock.method(fs, 'openSync', (target, flags, ...rest) => {
+    if (target === lock && flags === 'wx' && !changed) {
+      changed = true;
+      atomicJson(file, { ...draft, claim: 'A different synthetic note.' }, 'record');
+    }
+    return openSync(target, flags, ...rest);
+  });
+  await assert.rejects(confirmAcceptance(...args, approvalDigest), /does not match/);
+  assert.equal(changed, true);
+  assert.equal(readRecord(f.root, f.projectId, draft.id).reviewState, 'proposed');
+});
+
+test('forgetting evidence hides dependent notes even after re-import changed its digest', async t => {
+  const f = await fixture(t), old = await propose(f);
+  await accept(f, old.id);
+  fs.appendFileSync(f.reportFile, '\n');
+  await f.importTo(f.projectId);
+  const preview = previewForget(f.root, f.projectId, f.recordId);
+  await confirmForget(f.root, f.projectId, f.recordId, preview.approvalDigest);
+  assert.throws(() => showMemoryRecord(f.root, f.tasks, f.projectId, old.id), /excluded/);
+  assert.throws(() => previewAcceptance(f.root, f.tasks, f.projectId, old.id), /excluded/);
+  const cleanup = previewForget(f.root, f.projectId, old.id);
+  await confirmForget(f.root, f.projectId, old.id, cleanup.approvalDigest);
+  assert.equal(fs.existsSync(path.join(path.dirname(f.file), `${old.id}.json`)), false);
+});
+
+test('forgetting just a knowledge note leaves its report and imported evidence searchable', async t => {
+  const f = await fixture(t), draft = await propose(f);
+  const p = previewForget(f.root, f.projectId, draft.id);
+  await confirmForget(f.root, f.projectId, draft.id, p.approvalDigest);
+  assert.throws(() => showMemoryRecord(f.root, f.tasks, f.projectId, draft.id), /excluded/);
+  await assert.rejects(propose(f), /excluded/);
+  assert.equal((await searchMemory(f.root, f.tasks, f.projectId, 'timeout')).results[0].id, f.recordId);
+  assert.equal(fs.existsSync(f.reportFile), true);
+  assert.deepEqual(json(f.marks).sourceDigests, []);
+});
+
+test('legacy evidence cannot be promoted in place or acquire v2 review metadata', async t => {
+  const f = await fixture(t);
+  assert.throws(() => assertMemorySchema('record', { ...f.record, reviewState: 'accepted' }), /Invalid/);
+  assert.throws(() => assertMemorySchema('record', { ...f.record, schemaVersion: 2 }), /Invalid/);
+  assert.throws(() => previewAcceptance(f.root, f.tasks, f.projectId, f.recordId), /linked knowledge note/);
+  const draft = await propose(f);
+  assert.throws(() => assertMemorySchema('record', { ...draft, sources: [] }), /Invalid/);
+  await assert.rejects(writeDraft(f.root, f.projectId, { ...draft, revision: 2 }, 1), /confirmed transition/);
 });
 
 test('show and forget refuse unsafe record files and leave source and exclusions untouched', async t => {

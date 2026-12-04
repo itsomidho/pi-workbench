@@ -5,10 +5,11 @@ import { initializeMemory, listProjects, enrollProject, memoryStorageStatus, sql
 import { previewImport, confirmImport } from './memory-import.mjs';
 import { searchMemory } from './memory-search.mjs';
 import { showMemoryRecord } from './memory-show.mjs';
+import { previewProposal, confirmProposal, previewAcceptance, confirmAcceptance } from './memory-knowledge.mjs';
 
 const [action, ...args] = process.argv.slice(2);
 const root = workbenchPaths().memory;
-const usage = 'Usage: piw memory inspect <repository> | init <repository> --yes [--attach <project-id>] | import <task-id> --project <project-id> [--confirm <preview-digest>] | search <query> --project <project-id> | show <record-id> --project <project-id> | forget <record-id> --project <project-id> [--confirm <preview-digest>] | projects | doctor';
+const usage = 'Usage: piw memory inspect <repository> | init <repository> --yes [--attach <project-id>] | import <task-id> --project <project-id> [--confirm <preview-digest>] | search <query> --project <project-id> | show <record-id> --project <project-id> | propose <evidence-id> --project <project-id> --type <type> --claim <claim> [--confirm <preview-digest>] | accept <note-id> --project <project-id> [--confirm <preview-digest>] | forget <record-id> --project <project-id> [--confirm <preview-digest>] | projects | doctor';
 try {
   if (!action || action === 'help' || action === '--help') console.log(usage);
   else if (action === 'doctor' && args.length === 0) {
@@ -32,6 +33,14 @@ try {
     console.log(JSON.stringify(await searchMemory(root, workbenchPaths().tasks, args[2], args[0])));
   } else if (action === 'show' && args.length === 3 && args[0] && args[1] === '--project' && args[2]) {
     console.log(JSON.stringify(showMemoryRecord(root, workbenchPaths().tasks, args[2], args[0])));
+  } else if (action === 'propose' && args[0] && args[1] === '--project' && args[2] && args[3] === '--type' && args[5] === '--claim' &&
+      (args.length === 7 || (args.length === 9 && args[7] === '--confirm'))) {
+    const input = [root, workbenchPaths().tasks, args[2], args[0], args[4], args[6]];
+    console.log(JSON.stringify(args.length === 7 ? previewProposal(...input) : await confirmProposal(...input, args[8]), null, 2));
+  } else if (action === 'accept' && args[0] && args[1] === '--project' && args[2] &&
+      (args.length === 3 || (args.length === 5 && args[3] === '--confirm'))) {
+    const input = [root, workbenchPaths().tasks, args[2], args[0]];
+    console.log(JSON.stringify(args.length === 3 ? previewAcceptance(...input) : await confirmAcceptance(...input, args[4]), null, 2));
   } else if (action === 'forget' && args[0] && args[1] === '--project' && args[2] && (args.length === 3 || (args.length === 5 && args[3] === '--confirm'))) {
     const result = args.length === 3 ? previewForget(root, args[2], args[0]) : await confirmForget(root, args[2], args[0], args[4]);
     console.log(JSON.stringify(result, null, 2));

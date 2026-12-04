@@ -145,17 +145,23 @@ export function taskEvidenceSource(record) {
   if (record.kind !== 'task-evidence' || record.sources.length !== 1) throw new Error('Expected imported task evidence with one report source');
   return record.sources[0];
 }
+function isExcluded(record, marks) {
+  return marks.recordIds.includes(record.id) || marks.recordIds.includes(record.basedOn?.recordId) ||
+    record.sources.some(s => marks.sourceDigests.includes(s.sha256));
+}
+function readUnexcludedRecord(records, projectId, recordId, marks) {
+  if (marks.recordIds.includes(id(recordId))) throw new Error('Memory record is excluded');
+  const record = readScopedRecord(records, projectId, recordId);
+  if (isExcluded(record, marks)) throw new Error('Memory record is excluded');
+  return record;
+}
 export function readRecord(root, projectId, recordId) {
   root = requireReadableProject(root, projectId);
   const { dir, records } = readableDirectories(root, projectId);
-  const marks = tombstones(dir);
-  if (marks.recordIds.includes(id(recordId))) throw new Error('Memory record is excluded');
-  const record = readScopedRecord(records, projectId, recordId);
-  if (record.sources.some(s => marks.sourceDigests.includes(s.sha256))) throw new Error('Memory record is excluded');
+  const record = readUnexcludedRecord(records, projectId, recordId, tombstones(dir));
   // A writer may have started or completed while this reader was loading data.
   requireNoWriter(root);
-  const latest = tombstones(dir);
-  if (latest.recordIds.includes(recordId) || record.sources.some(s => latest.sourceDigests.includes(s.sha256))) throw new Error('Memory record is excluded');
+  if (isExcluded(record, tombstones(dir))) throw new Error('Memory record is excluded');
   return record;
 }
 function recordDirectoryVersion(records) {
@@ -186,27 +192,37 @@ export function scanProjectRecords(root, projectId, visit) {
     if (excludedIds.has(recordId)) continue;
     requireNoWriter(root);
     const record = readScopedRecord(records, projectId, recordId);
-    if (!record.sources.some(s => excludedDigests.has(s.sha256))) visit(record);
+    if (!excludedIds.has(record.basedOn?.recordId) && !record.sources.some(s => excludedDigests.has(s.sha256))) visit(record);
   }
   assertCurrent();
   return assertCurrent;
 }
-export async function writeDraft(root, projectId, record, expectedRevision = 0) {
-  root = ensureDirectory(root);
+async function writeRecord(root, projectId, record, expectedRevision, verify) {
+  root = existingDirectory(root);
   return withLock(root, () => {
     requireEnabled(root); requireProject(root, projectId);
     assertMemorySchema('record', record);
-    const dirs = projectDirectories(root, projectId), marks = tombstones(dirs.dir);
+    const dirs = readableDirectories(root, projectId), marks = tombstones(dirs.dir);
     const recordId = id(record.id);
-    if (record.projectId !== projectId || marks.recordIds.includes(recordId) || record.sources.some(s => marks.sourceDigests.includes(s.sha256))) throw new Error('Record is excluded or belongs to another project');
+    if (record.projectId !== projectId || isExcluded(record, marks)) throw new Error('Record is excluded or belongs to another project');
     const file = path.join(dirs.records, `${recordId}.json`);
     let previous = null;
     try { previous = readJson(file, 'record'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if ((previous?.revision ?? 0) !== expectedRevision || record.revision !== expectedRevision + 1 ||
-        (previous && (previous.id !== recordId || previous.projectId !== projectId || previous.createdAt !== record.createdAt))) throw new Error('Memory record revision conflict');
+        (previous && (previous.id !== recordId || previous.projectId !== projectId || previous.createdAt !== record.createdAt || previous.kind !== record.kind))) throw new Error('Memory record revision conflict');
+    if (verify) verify(previous, dependencyId => readUnexcludedRecord(dirs.records, projectId, dependencyId, marks));
     atomicJson(file, record, 'record');
     return record;
   });
+}
+export async function writeDraft(root, projectId, record, expectedRevision = 0) {
+  if (record.schemaVersion === 2 || record.reviewState !== 'proposed') throw new Error('Reviewed knowledge requires a confirmed transition');
+  return writeRecord(root, projectId, record, expectedRevision);
+}
+// verify runs synchronously under the same lock as the write and can only read this project's records.
+export async function writeKnowledge(root, projectId, record, expectedRevision, verify) {
+  if (record.schemaVersion !== 2 || typeof verify !== 'function') throw new Error('Expected a reviewed knowledge transition');
+  return writeRecord(root, projectId, record, expectedRevision, verify);
 }
 function commitExclusion(dirs, marks, recordId, sourceDigest) {
   const newId = !marks.recordIds.includes(id(recordId));
@@ -239,11 +255,13 @@ function forgetTarget(dirs, marks, projectId, recordId) {
     if (error.code !== 'ENOENT') throw error;
     throw new Error(marks.recordIds.includes(recordId) ? 'Memory record is already forgotten' : 'Memory record not found in this project');
   }
-  const { sha256 } = taskEvidenceSource(record);
+  const sourceDigest = record.schemaVersion === 2 ? undefined : taskEvidenceSource(record).sha256;
   const approvalDigest = createHash('sha256').update(JSON.stringify(['memory-forget-v1', projectId, recordId, record])).digest('hex');
   const preview = { projectId, recordId, revision: record.revision, approvalDigest, cleanupPending: marks.recordIds.includes(recordId),
-    warning: 'Removes the local memory record, prevents re-import and hides records with the same source digest in this project. The original task report is not deleted.' };
-  return { preview, sourceDigest: sha256 };
+    warning: sourceDigest
+      ? 'Removes the local memory record, prevents re-import and hides linked records in this project. The original task report is not deleted.'
+      : 'Removes only this knowledge note. Its linked task evidence and original report are not deleted.' };
+  return { preview, sourceDigest };
 }
 export function previewForget(root, projectId, recordId) {
   root = requireProjectRead(root, projectId, true);

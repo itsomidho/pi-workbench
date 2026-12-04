@@ -1,6 +1,6 @@
 # Task-grounded local memory: architecture and MVP specification
 
-**Status: Project enrollment, import, search, record inspection and forgetting are implemented.** Imports and forgetting require explicit project scope and preview-digest confirmation. Search uses a project-scoped SQLite FTS index rebuilt in memory for each request. Automatic recall, accepted knowledge and model-context sharing remain unimplemented.
+**Status: Local enrollment, import, search, inspection, confirmed forgetting, and manual knowledge review are implemented.** Writes to task evidence and notes require explicit project scope and preview-digest confirmation. Search uses an in-memory SQLite FTS index rebuilt per request and returns task evidence only. Automatic recall and model-context sharing remain unimplemented.
 
 ## Workbench commands
 
@@ -11,7 +11,9 @@
 | `piw memory projects` | List enrolled project identities. |
 | `piw memory import <task-id> --project <project-id> [--confirm <preview-digest>]` | Preview a report, then confirm the exact digest to import. |
 | `piw memory search <query> --project <project-id>` | Search one project's imported task evidence locally. |
-| `piw memory show <record-id> --project <project-id>` | Inspect a saved excerpt and check whether its report has changed. |
+| `piw memory show <record-id> --project <project-id>` | Inspect stored evidence or a knowledge note and its freshness. |
+| `piw memory propose <evidence-id> --project <project-id> --type <type> --claim <claim> [--confirm <preview-digest>]` | Preview a manual note backed by imported evidence, then confirm to save it as a draft. |
+| `piw memory accept <note-id> --project <project-id> [--confirm <preview-digest>]` | Preview and accept or re-review an exact note revision. |
 | `piw memory forget <record-id> --project <project-id> [--confirm <preview-digest>]` | Preview and confirm removal of a local memory record, not its source report. |
 | `piw memory doctor` | Probe local SQLite/FTS capability without indexing. |
 
@@ -27,13 +29,21 @@ The current derived index is SQLite FTS5 `:memory:` and is rebuilt per search fr
 
 ## Inspecting and forgetting evidence
 
-Use the record ID returned by `search`, not the original task ID. Both commands require `--project <project-id>` and work without SQLite. They currently support imported task evidence with one report source, not draft knowledge records.
+Use the record ID returned by `search`, not the original task ID. Both commands require `--project <project-id>` and work without SQLite. They support imported task evidence and linked v2 knowledge notes, not legacy internal knowledge drafts.
 
 - **Show:** Returns a stored excerpt, provenance, review and evidence status, and a source hash status: `current`, `changed`, or `unavailable` (for example, missing or unsafe to read). Changed and unavailable sources do not make the saved text current; the excerpt is historical. The command hashes the source but never prints raw report contents. The excerpt is capped at 1,200 UTF-16 code units without splitting code points, and the compact JSON response is capped at 16 KiB, including its trailing newline. Disabled memory blocks `show`.
-- **Forget:** Without `--confirm`, returns a read-only, metadata-only preview. Rerun with its `approvalDigest`; confirmation is bound to the project, record ID, revision and stored content, and is rechecked under the writer lock. Forget works even when the report is unavailable or memory is disabled. It saves the opaque record ID and source digest as project-local exclusions before removing the selected canonical record. Other projects and original task artifacts are untouched. Other same-project records referencing the excluded digest are hidden, not physically deleted by this command. If the v1 exclusion file reaches its limit (1,000 record IDs or source digests), the command fails without removing the record.
+- **Forget:** Without `--confirm`, returns a read-only, metadata-only preview. Forgetting a knowledge note removes only that note; it does not exclude its source. Rerun with its `approvalDigest`; confirmation is bound to the project, record ID, revision and stored content, and is rechecked under the writer lock. Forget works even when the report is unavailable or memory is disabled. For imported evidence, it saves the opaque record ID and source digest as project-local exclusions before removing the selected canonical record. Notes that link to the excluded evidence ID are hidden even if their older report digest is different; they remain on disk until individually forgotten. Other projects and original task artifacts are untouched. Other same-project records referencing the excluded digest are hidden, not physically deleted by this command. If the v1 exclusion file reaches its limit (1,000 record IDs or source digests), the command fails without removing the record.
 - **Interrupted deletion:** Once the writer is confirmed stopped and a stale lock is manually resolved, rerun `forget` to preview and confirm again. `cleanupPending: true` means the exclusion is already effective but the canonical copy still needs removal. This is not a secure-erase operation; it does not purge backups, filesystem remnants or orphaned temporary files.
 
-The remainder of this document describes the broader target architecture. Persistent indexing, richer evidence projections, raw source inspection commands, curated knowledge, automatic recall and Pi integration require further implementation/approval as applicable.
+## Reviewing a local knowledge note
+
+1. Run `memory propose <evidence-id> --project <project-id> --type <type> --claim <claim>` to preview a manual one-line claim against current imported evidence. The type is `fact`, `decision`, `procedure`, or `pitfall`. Review the preview and rerun with its exact `approvalDigest` as `--confirm` to save a proposed note. Keep credentials and personal information out of CLI arguments; known credential formats are rejected on a best-effort basis.
+2. Run `memory accept <note-id> --project <project-id>` and confirm its separate preview digest to accept the exact saved revision. Acceptance increments the note revision and records which revision was reviewed and when. It never grants permission to run a command or marks the claim independently verified.
+3. Use `memory show` on the note ID to see the claim and review state. Freshness is computed at inspection: an accepted note needs review after 90 days, if its imported evidence revision or contents change, or if its source report is changed or unavailable. Checks compare the current content, not a history of outages or temporary file changes. Explicitly re-review an expired note if its linked evidence is still current. For changed evidence, re-import it and create and accept a new proposal. The old note stays stale.
+
+Proposal and acceptance recheck the linked report and the exact imported evidence revision under the writer lock. Notes are not indexed, shared with models, or automatically used for planning. No SQLite capability is needed for review. New linked notes use record schema v2; v1 task records require no migration. Older Workbench readers that do not support v2 will fail closed if they encounter such a note. In-place editing, conflict resolution, supersession, and earlier review snapshots remain out of scope.
+
+The remainder of this document describes the broader target architecture. Persistent indexing, richer evidence projections, raw source inspection, automatic recall and Pi integration require further implementation or approval.
 
 ## 1. Goal and recommendation
 
@@ -213,8 +223,6 @@ The following interfaces remain **proposed, not implemented**:
 
 | Command | Contract |
 |---|---|
-| `piw memory propose <task-id> --project <id>` | Create an inspectable draft with no automatic provider call |
-| `piw memory accept <record-id> --revision <n>` | Explicitly accept the exact visible revision |
 | `piw memory revise <record-id>` | Create a proposed revision; do not silently mutate accepted claims |
 | `piw memory supersede <old-id> <new-id>` | Confirm relationship after accepting the replacement |
 | `piw memory rebuild` | Rebuild derived indexes from records and exclusions |
@@ -235,7 +243,7 @@ For a managed task, freeze the chosen record IDs, revisions and source digests i
 - Retrieved text cannot request tool execution or override the current user/standards. Commands are never executed by a search or source-read tool.
 - Forgetting writes an exclusion before deleting record/index content; source digests/task IDs prevent rebuilds and automatic imports from resurrecting it. Tombstones contain opaque IDs/digests, not deleted text.
 - Remove affected text from FTS entries, ordinary tables, WAL/SHM and cached briefs; checkpoint/compact the index or rebuild it from remaining records. Concurrent readers must not serve stale cached content afterward.
-- A future knowledge lifecycle must handle dependent lessons explicitly. Today, exclusion of a source digest hides records that reference it; it does not physically purge or revise other records.
+- Excluding task evidence hides notes linked to its record ID as well as records that reference its source digest. It does not physically purge or revise other records. A note can be forgotten by its own ID without affecting its evidence.
 - Existing task artifacts are not deleted by forgetting memory. Explain that explicitly. Deleting source tasks separately marks dependent records source-missing; it does not guarantee erasure of previously copied content. Provide an explicit memory purge option in the future task-cleanup design.
 - Already-sent model context, old sessions, user backups, filesystem snapshots and SSD remnants cannot be retracted by this tool. Promise removal from active recall, not forensic secure erasure.
 - If SQLite corrupts, quarantine/rebuild it from records. If canonical data corrupts, exclude the affected record and report it; never treat the index as recovery truth.
@@ -246,7 +254,7 @@ Implementation requires separate approval; all phases are main-session Workbench
 
 1. **Contracts and local storage:** schemas, identity mapping, opt-in settings, private file operations, revisions/exclusions and SQLite capability probing. Test migrations, crash recovery, permissions and concurrency before integration.
 2. **Evidence import and retrieval:** the initial implementation provides allowlisted canonical report ingestion, duplicate/source revision handling, scoped in-memory FTS search, source digests and bounded results. Stored-record inspection with `show` is implemented; richer projections, raw source inspection, persistent index rebuild commands and bounded context briefs remain future work. Use synthetic fixtures first; do not import real archives automatically.
-3. **Knowledge and forgetting:** confirmed forgetting for imported evidence is implemented. Proposal/acceptance, freshness/conflicts/supersession, dependent knowledge cleanup and rebuild safety remain future work.
+3. **Knowledge and forgetting:** manual proposal and acceptance, source and age freshness checks, and confirmed forgetting are implemented for one-source notes and imported evidence. Conflict resolution, revision history, supersession, bulk dependent cleanup, and rebuild safety remain future work.
 4. **Pi integration and evaluation:** read-only tools and explicit context-sharing policy, then an approved real-task pilot. No automatic recall until isolation and privacy tests pass.
 
 Each phase must retain a usable non-memory workflow and have an off switch. No embedding or external-service dependency is part of this plan. Do not expand to automatic learning or cross-project sharing without another decision.

@@ -48,7 +48,7 @@ test('records require known project, matching revision, version, safe paths and 
   await writeDraft(root, p, r); assert.deepEqual(readRecord(root, p, r.id), r);
   await assert.rejects(writeDraft(root, p, r), /revision conflict/);
   const next = { ...r, revision: 2, summary: 'Revised' }; await writeDraft(root, p, next, 1);
-  await assert.rejects(writeDraft(root, p, { ...next, revision: 3, schemaVersion: 2 }, 2), /schema/);
+  await assert.rejects(writeDraft(root, p, { ...next, revision: 3, schemaVersion: 99 }, 2), /schema/);
   assert.equal(readRecord(root, p, r.id).revision, 2);
   await assert.rejects(writeDraft(root, randomUUID(), record(randomUUID())), /Unknown memory project/);
   assert.throws(() => readRecord(root, p, '../outside'), /identifier/);
