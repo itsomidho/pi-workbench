@@ -21,7 +21,7 @@ Imports currently copy only a sanitized title, goal, report/lifecycle statuses a
 
 Identical project/task/source digests are idempotent. A changed report updates the same task-evidence record at a higher revision after another preview/confirmation. Earlier copied snapshots are not retained; the original task artifacts remain the history source. Until re-import, the old record is omitted from search when its source hash no longer matches. Stable task-derived record IDs ensure an excluded task cannot reappear merely because its report digest changed. Exclusions apply before results are returned. Import/search make no external requests, invoke no model and execute no remembered commands.
 
-The current derived index is SQLite FTS5 `:memory:` and is rebuilt per search from the selected project only. There is no persistent database, dirty marker or rebuild command yet; this intentionally trades large-archive performance for simple failure recovery and no persistent stale index. Existing canonical data stays authoritative. Queries are limited to 200 characters and twelve literal terms; FTS operators are not executable query syntax. Results are limited to five, with excerpts of up to 600 UTF-16 code units without splitting Unicode code points. Compact JSON output is capped at 4,000 UTF-8 bytes including warnings, citations, and the trailing newline. The first implementation has not met the proposed large-archive benchmark or real-task usefulness evaluation yet.
+The current derived index is SQLite FTS5 `:memory:` and is rebuilt per search from the selected project only. There is no persistent database, dirty marker or rebuild command yet; this intentionally trades large-archive performance for simple failure recovery and no persistent stale index. Existing canonical data stays authoritative. Queries are limited to 200 characters and twelve literal terms; FTS operators are not executable query syntax. Results are limited to five, with excerpts of up to 600 UTF-16 code units without splitting Unicode code points. Compact JSON output is capped at 4,000 UTF-8 bytes including warnings, citations, and the trailing newline. The batched scan meets the initial synthetic warm-query target on the measured host (see below). Real-task usefulness has not been evaluated.
 
 The remainder of this document describes the broader target architecture. Persistent indexing, richer evidence projections, source inspection commands, curated knowledge, automatic recall and Pi integration require further implementation/approval as applicable.
 
@@ -263,9 +263,17 @@ Pilot, with user-approved sanitized tasks only:
 
 - Start with at least 20 representative questions, including failed attempts, outdated advice, unrelated projects and no-answer cases. Split tuning and held-out questions before changing ranking; do not evaluate only exact task-title matches.
 - Human reviewers label relevant evidence before scoring. Target relevant evidence in the top five for at least 80% of answerable held-out questions. Require zero cross-project leakage and zero inherited approvals; report false positives on no-answer cases separately (target <=10%).
-- Benchmark local search against at least 1,000 synthetic records. Initial target: warm-query p95 below 200 ms on a documented machine; separately record cold-start, import/index costs and cache conditions. These are targets, not observed results.
+- Benchmark local search against at least 1,000 synthetic records. Initial target: warm-query p95 below 200 ms on a documented machine; separately record fresh-process, import/index costs and cache conditions.
 - Compare similar tasks with and without memory: time to first verified plan, repeated investigative tool calls, context size, total model cost and incorrect reuse. Target at least a 20% reduction in repeated investigation without worse correctness. Do not claim speed improvement from retrieval latency alone or anecdotes.
 - Record all failures and limitations. If useful recall or safety gates fail, keep manual task search only; do not compensate by injecting more history.
+
+### Synthetic search benchmark
+
+Run `node scripts/memory-benchmark.mjs` for the current checkout, or pass a baseline checkout as the first argument for a paired comparison. The script creates and removes its own temporary task and memory roots; it does not read existing tasks.
+
+A paired run against `45faecd` on Linux x86-64, Node 24.11.0, Intel Core Ultra 7 255H and local ext4 used 1,000 records in the searched project plus 50 in a separate project. It alternated implementations on the same fixtures, with OS caches warmed by fixture creation and imports. Warm in-process search p95 fell from **322 ms to 122 ms** (60 samples per implementation), meeting the 200 ms target. Fresh CLI p95 fell from **756 ms to 416 ms** (20 per implementation; no filesystem cache flush). Preview and confirmation p95 were about 3 ms and 12 ms respectively in this run. Both implementations returned identical warm results; the benchmark also checks project isolation, the output budget and stale-source omission. These figures are synthetic, single-host measurements, not real-task or cold-disk results.
+
+Search still rebuilds FTS in memory. It batches SQLite inserts and validates shared storage metadata once per scan rather than once per candidate. It rechecks locks, enabled state, exclusions and the record directory before returning, and rereads the records and report digests for displayed hits. No persistent index was added.
 
 ## Phase 1 verification and recovery limits
 

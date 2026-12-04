@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { initMainSessionTask, buildTaskReport } from './report-data.mjs';
 import { initializeMemory, enrollProject, excludeRecord, listProjects } from './memory-store.mjs';
+import { atomicJson } from './memory-files.mjs';
 import { inspectRepository } from './memory-identity.mjs';
 import { previewImport, confirmImport } from './memory-import.mjs';
 import { searchMemory } from './memory-search.mjs';
@@ -115,6 +116,46 @@ for (const action of ['changed', 'removed']) {
   });
 }
 
+for (const [change, sourceRead, query, expected] of [
+  ['exclusion', 1, 'nohit', /Memory changed during search/],
+  ['exclusion', 2, 'timeout', /Memory changed during search/],
+  ['revision', 1, 'nohit', /Memory changed during search/],
+  ['disable', 2, 'timeout', /Memory is disabled/],
+  ['writer lock', 1, 'nohit', /writer lock/],
+]) {
+  test(`batched search rechecks ${change} after source read ${sourceRead}`, async t => {
+    const f = await fixture(t), p = previewImport(f.root, f.tasks, f.projectId, f.taskId);
+    await confirmImport(f.root, f.tasks, f.projectId, f.taskId, p.approvalDigest);
+    const project = path.join(f.root, 'projects', f.projectId);
+    const lstatSync = fs.lstatSync;
+    let sourceChecks = 0;
+    t.mock.method(fs, 'lstatSync', (file, ...args) => {
+      if (file === f.file && ++sourceChecks === sourceRead) {
+        if (change === 'exclusion') {
+          atomicJson(path.join(project, 'tombstones.json'), { schemaVersion: 1, recordIds: [], sourceDigests: [p.sourceDigest] }, 'tombstones');
+        } else if (change === 'revision') {
+          atomicJson(path.join(project, 'records', `${p.record.id}.json`), { ...p.record, revision: 2 }, 'record');
+        } else if (change === 'disable') {
+          atomicJson(path.join(f.root, 'settings.json'), { schemaVersion: 1, enabled: false, automaticRecall: false, modelContextSharing: false }, 'settings');
+        } else {
+          fs.writeFileSync(path.join(f.root, '.writer-lock'), 'fixture', { mode: 0o600 });
+        }
+      }
+      return lstatSync(file, ...args);
+    });
+    await assert.rejects(searchMemory(f.root, f.tasks, f.projectId, query), expected);
+    assert.equal(sourceChecks, sourceRead);
+  });
+}
+
+test('batched search rejects a record whose project does not match its directory', async t => {
+  const f = await fixture(t), p = previewImport(f.root, f.tasks, f.projectId, f.taskId);
+  await confirmImport(f.root, f.tasks, f.projectId, f.taskId, p.approvalDigest);
+  const file = path.join(f.root, 'projects', f.projectId, 'records', `${p.record.id}.json`);
+  atomicJson(file, { ...p.record, projectId: f.otherId }, 'record');
+  await assert.rejects(searchMemory(f.root, f.tasks, f.projectId, 'timeout'), /belongs to another project/);
+});
+
 test('excluded records never return and malformed search input is bounded', async t => {
   const f=await fixture(t), p=previewImport(f.root,f.tasks,f.projectId,f.taskId);
   await confirmImport(f.root,f.tasks,f.projectId,f.taskId,p.approvalDigest);
@@ -153,6 +194,16 @@ test('search is project-scoped before ranking and has a complete response budget
     const taskId = path.relative(f.tasks,dir), preview = previewImport(f.root,f.tasks,f.projectId,taskId);
     await confirmImport(f.root,f.tasks,f.projectId,taskId,preview.approvalDigest);
   }
+  const metadataFiles = [path.join(f.root, 'settings.json'), path.join(f.root, 'registry.json'), path.join(f.root, 'projects', f.projectId, 'tombstones.json')];
+  const reads = new Map(metadataFiles.map(file => [file, 0]));
+  const openSync = fs.openSync;
+  const openSpy = t.mock.method(fs, 'openSync', (file, ...args) => {
+    if (reads.has(file)) reads.set(file, reads.get(file) + 1);
+    return openSync(file, ...args);
+  });
+  assert.deepEqual((await searchMemory(f.root, f.tasks, f.projectId, 'nohit')).results, []);
+  for (const [file, count] of reads) assert.ok(count > 0 && count <= 4, `${path.basename(file)} opened ${count} times`);
+  openSpy.mock.restore();
   const result = await searchMemory(f.root,f.tasks,f.projectId,'timeout');
   assert.ok(result.results.length > 0 && result.results.length <= 5);
   assert.ok(Buffer.byteLength(JSON.stringify(result) + '\n') <= 4000);

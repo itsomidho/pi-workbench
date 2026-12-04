@@ -128,29 +128,59 @@ export function requireReadableProject(root, projectId) {
   requireNoWriter(root);
   return root;
 }
+function readableDirectories(root, projectId) {
+  const dir = existingDirectory(location(root, projectId));
+  return { dir, records: existingDirectory(path.join(dir, 'records')) };
+}
+function readScopedRecord(records, projectId, recordId, isExcludedDigest) {
+  const record = readJson(path.join(records, `${id(recordId)}.json`), 'record');
+  if (record.projectId !== projectId || record.id !== recordId || record.sources.some(s => isExcludedDigest(s.sha256))) throw new Error('Memory record is excluded or belongs to another project');
+  return record;
+}
 export function readRecord(root, projectId, recordId) {
   root = requireReadableProject(root, projectId);
-  // Validate directory components before opening a file; do not follow symlinks.
-  const dir = existingDirectory(location(root, projectId));
-  const dirs = { dir, records: existingDirectory(path.join(dir, 'records')) }, marks = tombstones(dir);
+  const { dir, records } = readableDirectories(root, projectId);
+  const marks = tombstones(dir);
   if (marks.recordIds.includes(id(recordId))) throw new Error('Memory record is excluded');
-  const record = readJson(path.join(dirs.records, `${id(recordId)}.json`), 'record');
-  if (record.projectId !== projectId || record.id !== recordId || record.sources.some(s => marks.sourceDigests.includes(s.sha256))) throw new Error('Memory record is excluded or belongs to another project');
+  const record = readScopedRecord(records, projectId, recordId, digest => marks.sourceDigests.includes(digest));
   // A writer may have started or completed while this reader was loading data.
   requireNoWriter(root);
   const latest = tombstones(dir);
   if (latest.recordIds.includes(recordId) || record.sources.some(s => latest.sourceDigests.includes(s.sha256))) throw new Error('Memory record is excluded');
   return record;
 }
-export function listRecordIds(root, projectId) {
+function recordDirectoryVersion(records) {
+  // Supported record writes use atomic replacement; a rename changes the directory version.
+  const { dev, ino, mtimeNs, ctimeNs } = fs.lstatSync(records, { bigint: true });
+  return `${dev}:${ino}:${mtimeNs}:${ctimeNs}`;
+}
+// Visit provisional records synchronously. Do not expose derived data until
+// the scan succeeds and the caller has rechecked the snapshot before returning.
+export function scanProjectRecords(root, projectId, visit) {
   root = requireReadableProject(root, projectId);
-  const dir = existingDirectory(location(root, projectId));
-  const records = existingDirectory(path.join(dir, 'records'));
-  const marks = tombstones(dir);
+  const { dir, records } = readableDirectories(root, projectId);
+  const version = recordDirectoryVersion(records);
+  const marks = tombstones(dir), marksVersion = JSON.stringify(marks);
+  const excludedIds = new Set(marks.recordIds), excludedDigests = new Set(marks.sourceDigests);
   const ids = fs.readdirSync(records).filter(name => name.endsWith('.json')).map(name => name.slice(0, -5));
   if (ids.length > 10000 || ids.some(value => !uuid.test(value))) throw new Error('Invalid or excessive memory records');
-  requireNoWriter(root);
-  return ids.filter(value => !marks.recordIds.includes(value));
+
+  const assertCurrent = () => {
+    requireReadableProject(root, projectId);
+    readableDirectories(root, projectId);
+    if (JSON.stringify(tombstones(dir)) !== marksVersion || recordDirectoryVersion(records) !== version) {
+      throw new Error('Memory changed during search; retry');
+    }
+    requireNoWriter(root);
+  };
+  const isExcludedDigest = digest => excludedDigests.has(digest);
+  for (const recordId of ids) {
+    if (excludedIds.has(recordId)) continue;
+    requireNoWriter(root);
+    visit(readScopedRecord(records, projectId, recordId, isExcludedDigest));
+  }
+  assertCurrent();
+  return assertCurrent;
 }
 export async function writeDraft(root, projectId, record, expectedRevision = 0) {
   root = ensureDirectory(root);
