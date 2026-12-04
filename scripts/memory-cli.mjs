@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { workbenchPaths } from './workbench-paths.mjs';
 import { inspectRepository, resolveIdentity } from './memory-identity.mjs';
-import { initializeMemory, listProjects, enrollProject, memoryStorageStatus, sqliteCapability } from './memory-store.mjs';
+import { initializeMemory, listProjects, enrollProject, memoryStorageStatus, sqliteCapability, previewForget, confirmForget } from './memory-store.mjs';
 import { previewImport, confirmImport } from './memory-import.mjs';
 import { searchMemory } from './memory-search.mjs';
+import { showMemoryRecord } from './memory-show.mjs';
 
 const [action, ...args] = process.argv.slice(2);
 const root = workbenchPaths().memory;
-const usage = 'Usage: piw memory inspect <repository> | init <repository> --yes [--attach <project-id>] | import <task-id> --project <project-id> [--confirm <preview-digest>] | search <query> --project <project-id> | projects | doctor';
+const usage = 'Usage: piw memory inspect <repository> | init <repository> --yes [--attach <project-id>] | import <task-id> --project <project-id> [--confirm <preview-digest>] | search <query> --project <project-id> | show <record-id> --project <project-id> | forget <record-id> --project <project-id> [--confirm <preview-digest>] | projects | doctor';
 try {
   if (!action || action === 'help' || action === '--help') console.log(usage);
   else if (action === 'doctor' && args.length === 0) {
@@ -29,6 +30,11 @@ try {
     console.log(JSON.stringify(result, null, 2));
   } else if (action === 'search' && args.length === 3 && args[0] && args[1] === '--project' && args[2]) {
     console.log(JSON.stringify(await searchMemory(root, workbenchPaths().tasks, args[2], args[0])));
+  } else if (action === 'show' && args.length === 3 && args[0] && args[1] === '--project' && args[2]) {
+    console.log(JSON.stringify(showMemoryRecord(root, workbenchPaths().tasks, args[2], args[0])));
+  } else if (action === 'forget' && args[0] && args[1] === '--project' && args[2] && (args.length === 3 || (args.length === 5 && args[3] === '--confirm'))) {
+    const result = args.length === 3 ? previewForget(root, args[2], args[0]) : await confirmForget(root, args[2], args[0], args[4]);
+    console.log(JSON.stringify(result, null, 2));
   } else if (action === 'init' && args[0] && args.includes('--yes')) {
     const attachAt = args.indexOf('--attach');
     const expected = attachAt < 0 ? 2 : 4;

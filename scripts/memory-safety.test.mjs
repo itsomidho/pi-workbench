@@ -6,11 +6,11 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fork, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { initializeMemory, enrollProject, listProjects, writeDraft, readRecord, excludeRecord, memoryStorageStatus } from './memory-store.mjs';
+import { initializeMemory, enrollProject, listProjects, writeDraft, readRecord, excludeRecord, memoryStorageStatus, previewForget, confirmForget } from './memory-store.mjs';
 import { inspectRepository } from './memory-identity.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function fixture(t) {
+async function fixture(t, { taskEvidence = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piw-memory-safety-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const root = path.join(dir, 'state'), repo = path.join(dir, 'repo');
@@ -19,10 +19,14 @@ async function fixture(t) {
   assert.equal(result.status, 0, result.stderr);
   await initializeMemory(root);
   const identity = inspectRepository(repo), projectId = await enrollProject(root, identity);
-  const record = { schemaVersion: 1, id: randomUUID(), projectId, revision: 1, kind: 'knowledge',
-    title: 'Synthetic', summary: 'original', tags: [], sources: [], createdAt: new Date().toISOString(),
+  const evidence = taskEvidence
+    ? { kind: 'task-evidence', sources: [{ taskId: 'general/main-session/2026-01-02-fixture', artifact: 'reports/final.json',
+      pointer: '', sha256: 'a'.repeat(64), recordedAt: null }] }
+    : { kind: 'knowledge', sources: [], knowledgeType: 'pitfall', claim: 'Synthetic', conditions: [] };
+  const record = { schemaVersion: 1, id: randomUUID(), projectId, revision: 1, ...evidence,
+    title: 'Synthetic', summary: 'original', tags: [], createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(), privacy: { modelContextSharing: false, exportAllowed: false },
-    reviewState: 'proposed', evidenceStatus: 'unknown', knowledgeType: 'pitfall', claim: 'Synthetic', conditions: [] };
+    reviewState: 'proposed', evidenceStatus: 'unknown' };
   await writeDraft(root, projectId, record);
   const file = path.join(root, 'projects', projectId, 'records', `${record.id}.json`);
   return { dir, root, identity, projectId, record, file };
@@ -67,16 +71,29 @@ for (const checkpoint of ['before', 'after']) {
   });
 }
 
-test('SIGKILL after exclusion commit cannot resurrect an undeleted record', { timeout: 10000 }, async t => {
-  const f = await fixture(t), marker = path.join(f.dir, 'checkpoint');
-  const target = path.join(f.root, 'projects', f.projectId, 'tombstones.json');
-  const w = await worker(t, { action: 'exclude', root: f.root, projectId: f.projectId, record: f.record, target, checkpoint: 'after', marker });
-  w.child.send('start'); await w.until(() => fs.existsSync(marker)); w.child.kill('SIGKILL'); await w.exit;
-  assert.equal(fs.existsSync(f.file), true);
-  fs.unlinkSync(path.join(f.root, '.writer-lock'));
-  assert.throws(() => readRecord(f.root, f.projectId, f.record.id), /excluded/);
-  await assert.rejects(writeDraft(f.root, f.projectId, { ...f.record, revision: 2 }, 1), /excluded/);
-});
+for (const checkpoint of ['before', 'after']) {
+  test(`SIGKILL ${checkpoint} forget exclusion commit leaves safe, retryable state`, { timeout: 10000 }, async t => {
+    const f = await fixture(t, { taskEvidence: true }), marker = path.join(f.dir, 'checkpoint');
+    const target = path.join(f.root, 'projects', f.projectId, 'tombstones.json'), recordId = f.record.id;
+    const { approvalDigest } = previewForget(f.root, f.projectId, recordId);
+    const w = await worker(t, { action: 'forget', root: f.root, projectId: f.projectId, recordId, approvalDigest, target, checkpoint, marker });
+    w.child.send('start'); await w.until(() => fs.existsSync(marker)); w.child.kill('SIGKILL');
+    assert.equal((await w.exit).signal, 'SIGKILL');
+    assert.equal(fs.existsSync(f.file), true);
+    assert.throws(() => previewForget(f.root, f.projectId, recordId), /writer lock/);
+    fs.unlinkSync(path.join(f.root, '.writer-lock')); // Operator confirmed the writer exited.
+    if (checkpoint === 'after') {
+      assert.throws(() => readRecord(f.root, f.projectId, recordId), /excluded/);
+      await assert.rejects(writeDraft(f.root, f.projectId, { ...f.record, revision: 2 }, 1), /excluded/);
+    } else assert.deepEqual(readRecord(f.root, f.projectId, recordId), f.record);
+    const retry = previewForget(f.root, f.projectId, recordId);
+    assert.equal(retry.cleanupPending, checkpoint === 'after');
+    assert.equal(retry.approvalDigest, approvalDigest);
+    await confirmForget(f.root, f.projectId, recordId, retry.approvalDigest);
+    assert.equal(fs.existsSync(f.file), false);
+    assert.throws(() => readRecord(f.root, f.projectId, recordId), /excluded/);
+  });
+}
 
 test('separate processes racing one revision produce exactly one committed winner', { timeout: 10000 }, async t => {
   const f = await fixture(t);

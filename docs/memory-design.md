@@ -1,6 +1,6 @@
 # Task-grounded local memory: architecture and MVP specification
 
-**Status: Phase 1 foundation and initial Phase 2 import/search implemented.** Task-report import requires explicit project mapping and preview-digest confirmation. Search uses a project-scoped SQLite FTS index rebuilt in memory for each request. Automatic recall, accepted knowledge and model-context sharing remain unimplemented.
+**Status: Project enrollment, import, search, record inspection and forgetting are implemented.** Imports and forgetting require explicit project scope and preview-digest confirmation. Search uses a project-scoped SQLite FTS index rebuilt in memory for each request. Automatic recall, accepted knowledge and model-context sharing remain unimplemented.
 
 ## Workbench commands
 
@@ -11,6 +11,8 @@
 | `piw memory projects` | List enrolled project identities. |
 | `piw memory import <task-id> --project <project-id> [--confirm <preview-digest>]` | Preview a report, then confirm the exact digest to import. |
 | `piw memory search <query> --project <project-id>` | Search one project's imported task evidence locally. |
+| `piw memory show <record-id> --project <project-id>` | Inspect a saved excerpt and check whether its report has changed. |
+| `piw memory forget <record-id> --project <project-id> [--confirm <preview-digest>]` | Preview and confirm removal of a local memory record, not its source report. |
 | `piw memory doctor` | Probe local SQLite/FTS capability without indexing. |
 
 ## Implemented Phase 2 scope and limits
@@ -23,7 +25,15 @@ Identical project/task/source digests are idempotent. A changed report updates t
 
 The current derived index is SQLite FTS5 `:memory:` and is rebuilt per search from the selected project only. There is no persistent database, dirty marker or rebuild command yet; this intentionally trades large-archive performance for simple failure recovery and no persistent stale index. Existing canonical data stays authoritative. Queries are limited to 200 characters and twelve literal terms; FTS operators are not executable query syntax. Results are limited to five, with excerpts of up to 600 UTF-16 code units without splitting Unicode code points. Compact JSON output is capped at 4,000 UTF-8 bytes including warnings, citations, and the trailing newline. The batched scan meets the initial synthetic warm-query target on the measured host (see below). Real-task usefulness has not been evaluated.
 
-The remainder of this document describes the broader target architecture. Persistent indexing, richer evidence projections, source inspection commands, curated knowledge, automatic recall and Pi integration require further implementation/approval as applicable.
+## Inspecting and forgetting evidence
+
+Use the record ID returned by `search`, not the original task ID. Both commands require `--project <project-id>` and work without SQLite. They currently support imported task evidence with one report source, not draft knowledge records.
+
+- **Show:** Returns a stored excerpt, provenance, review and evidence status, and a source hash status: `current`, `changed`, or `unavailable` (for example, missing or unsafe to read). Changed and unavailable sources do not make the saved text current; the excerpt is historical. The command hashes the source but never prints raw report contents. The excerpt is capped at 1,200 UTF-16 code units without splitting code points, and the compact JSON response is capped at 16 KiB, including its trailing newline. Disabled memory blocks `show`.
+- **Forget:** Without `--confirm`, returns a read-only, metadata-only preview. Rerun with its `approvalDigest`; confirmation is bound to the project, record ID, revision and stored content, and is rechecked under the writer lock. Forget works even when the report is unavailable or memory is disabled. It saves the opaque record ID and source digest as project-local exclusions before removing the selected canonical record. Other projects and original task artifacts are untouched. Other same-project records referencing the excluded digest are hidden, not physically deleted by this command. If the v1 exclusion file reaches its limit (1,000 record IDs or source digests), the command fails without removing the record.
+- **Interrupted deletion:** Once the writer is confirmed stopped and a stale lock is manually resolved, rerun `forget` to preview and confirm again. `cleanupPending: true` means the exclusion is already effective but the canonical copy still needs removal. This is not a secure-erase operation; it does not purge backups, filesystem remnants or orphaned temporary files.
+
+The remainder of this document describes the broader target architecture. Persistent indexing, richer evidence projections, raw source inspection commands, curated knowledge, automatic recall and Pi integration require further implementation/approval as applicable.
 
 ## 1. Goal and recommendation
 
@@ -191,24 +201,22 @@ Rank by lexical relevance, applicability, evidence status and freshness, with de
 
 Search defaults: at most five results, excerpts up to 600 UTF-16 code units each, and no more than 4,000 UTF-8 bytes for the serialized response including metadata and citations. These are not model-token estimates. If results or warnings exceed the limits, return fewer and mark the response as truncated rather than dropping citations from displayed results.
 
-Current Phase 2 results include project ID, record ID/revision, a bounded source citation, evidence status, review state and a `current` source-status marker; report/lifecycle outcome is retained in the bounded excerpt. A future source-read operation must return only bounded allowlisted content, not arbitrary paths. Stale or unverified items are omitted or carry warnings. If relevance is poor, return no result instead of filling the budget.
+Current Phase 2 results include project ID, record ID/revision, a bounded source citation, evidence status, review state and a `current` source-status marker; report/lifecycle outcome is retained in the bounded excerpt. `show` returns only the bounded stored excerpt and citation, not arbitrary paths or raw source contents. Stale or unverified items are omitted or carry warnings. If relevance is poor, return no result instead of filling the budget.
 
 Memory failure never blocks ordinary task work: report the failure, proceed without memory, and do not fabricate recall. Cached search results must be rechecked against current tombstones and revisions before display.
 
 ## 10. Implemented interfaces and future hooks
 
-Phase 1 implements `piw memory inspect <repository>`, `piw memory init <repository> --yes [--attach <project-id>]`, `piw memory projects`, and `piw memory doctor`. Phase 2 additionally implements explicit preview/confirmation for `piw memory import <task-id> --project <id>` and project-scoped `piw memory search <query> --project <id>`. Run `inspect` first to see the sanitized identity and matching-remote candidates. `--attach` explicitly maps a matching remote to an existing project; independent clones are never automatically merged. `doctor` probes SQLite in memory only and reports absent/unsafe/incomplete metadata or a present writer lock without repairing it. An active or stale writer lock blocks import previews and searches, not schema-validated registry inspection (`projects`, `inspect`) or recovery diagnostics (`doctor`). `piw paths` shows the effective memory directory. Phase 1 stores `settings.json` inside the private memory root; setting `enabled` to `false` blocks enrollment, import, and record reads/writes while metadata inspection and exclusion remain available. Restarting initialization never silently enables it again. Automatic recall and model-context sharing remain fixed to `false`.
+Phase 1 implements `piw memory inspect <repository>`, `piw memory init <repository> --yes [--attach <project-id>]`, `piw memory projects`, and `piw memory doctor`. Phase 2 additionally implements explicit preview/confirmation for `piw memory import <task-id> --project <id>` and project-scoped `piw memory search <query> --project <id>`. Run `inspect` first to see the sanitized identity and matching-remote candidates. `--attach` explicitly maps a matching remote to an existing project; independent clones are never automatically merged. `doctor` probes SQLite in memory only and reports absent/unsafe/incomplete metadata or a present writer lock without repairing it. An active or stale writer lock blocks import previews, searches, `show`, and forget previews; confirmed mutations wait only for the existing bounded lock timeout. Schema-validated registry inspection (`projects`, `inspect`) and recovery diagnostics (`doctor`) remain available. `piw paths` shows the effective memory directory. Setting `enabled` to `false` in the private root's `settings.json` blocks enrollment, import, search and `show` while metadata inspection and `forget` remain available. Restarting initialization never silently enables it again. Automatic recall and model-context sharing remain fixed to `false`.
 
 The following interfaces remain **proposed, not implemented**:
 
 | Command | Contract |
 |---|---|
-| `piw memory show <record-id>` | Inspect bounded content, sources, state and conditions |
 | `piw memory propose <task-id> --project <id>` | Create an inspectable draft with no automatic provider call |
 | `piw memory accept <record-id> --revision <n>` | Explicitly accept the exact visible revision |
 | `piw memory revise <record-id>` | Create a proposed revision; do not silently mutate accepted claims |
 | `piw memory supersede <old-id> <new-id>` | Confirm relationship after accepting the replacement |
-| `piw memory forget <record-id>` | Confirm deletion from records, indexes and future recall |
 | `piw memory rebuild` | Rebuild derived indexes from records and exclusions |
 
 CLI write commands must use explicit confirmation; noninteractive confirmation is tied to the displayed proposal revision/digest rather than a generic future blanket approval. Exact option syntax remains subject to implementation review.
@@ -227,7 +235,7 @@ For a managed task, freeze the chosen record IDs, revisions and source digests i
 - Retrieved text cannot request tool execution or override the current user/standards. Commands are never executed by a search or source-read tool.
 - Forgetting writes an exclusion before deleting record/index content; source digests/task IDs prevent rebuilds and automatic imports from resurrecting it. Tombstones contain opaque IDs/digests, not deleted text.
 - Remove affected text from FTS entries, ordinary tables, WAL/SHM and cached briefs; checkpoint/compact the index or rebuild it from remaining records. Concurrent readers must not serve stale cached content afterward.
-- Forgetting a task invalidates or removes copied knowledge derived solely from that task. With multiple sources, create a reviewed revision containing only remaining supported claims; do not retain the deleted text by default.
+- A future knowledge lifecycle must handle dependent lessons explicitly. Today, exclusion of a source digest hides records that reference it; it does not physically purge or revise other records.
 - Existing task artifacts are not deleted by forgetting memory. Explain that explicitly. Deleting source tasks separately marks dependent records source-missing; it does not guarantee erasure of previously copied content. Provide an explicit memory purge option in the future task-cleanup design.
 - Already-sent model context, old sessions, user backups, filesystem snapshots and SSD remnants cannot be retracted by this tool. Promise removal from active recall, not forensic secure erasure.
 - If SQLite corrupts, quarantine/rebuild it from records. If canonical data corrupts, exclude the affected record and report it; never treat the index as recovery truth.
@@ -237,8 +245,8 @@ For a managed task, freeze the chosen record IDs, revisions and source digests i
 Implementation requires separate approval; all phases are main-session Workbench work, not a framework-domain workflow.
 
 1. **Contracts and local storage:** schemas, identity mapping, opt-in settings, private file operations, revisions/exclusions and SQLite capability probing. Test migrations, crash recovery, permissions and concurrency before integration.
-2. **Evidence import and retrieval:** the initial implementation provides allowlisted canonical report ingestion, duplicate/source revision handling, scoped in-memory FTS search, source digests and bounded results. Source inspection, richer projections, persistent index rebuild commands and bounded context briefs remain future work. Use synthetic fixtures first; do not import real archives automatically.
-3. **Knowledge and forgetting:** proposal/acceptance lifecycle, freshness/conflicts/supersession, correction, deletion and rebuild safety.
+2. **Evidence import and retrieval:** the initial implementation provides allowlisted canonical report ingestion, duplicate/source revision handling, scoped in-memory FTS search, source digests and bounded results. Stored-record inspection with `show` is implemented; richer projections, raw source inspection, persistent index rebuild commands and bounded context briefs remain future work. Use synthetic fixtures first; do not import real archives automatically.
+3. **Knowledge and forgetting:** confirmed forgetting for imported evidence is implemented. Proposal/acceptance, freshness/conflicts/supersession, dependent knowledge cleanup and rebuild safety remain future work.
 4. **Pi integration and evaluation:** read-only tools and explicit context-sharing policy, then an approved real-task pilot. No automatic recall until isolation and privacy tests pass.
 
 Each phase must retain a usable non-memory workflow and have an off switch. No embedding or external-service dependency is part of this plan. Do not expand to automatic learning or cross-project sharing without another decision.

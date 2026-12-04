@@ -40,6 +40,8 @@ Usage:
   piw memory projects
   piw memory import <task-id> --project <project-id> [--confirm <preview-digest>]
   piw memory search <query> --project <project-id>
+  piw memory show <record-id> --project <project-id>
+  piw memory forget <record-id> --project <project-id> [--confirm <preview-digest>]
   piw memory doctor
   piw model-capabilities init [path]
   piw model-capabilities list [path]

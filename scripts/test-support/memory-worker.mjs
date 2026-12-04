@@ -1,6 +1,6 @@
 // Synthetic subprocess fixture only. Never imported by the production CLI.
 import fs from 'node:fs';
-import { initializeMemory, enrollProject, writeDraft, excludeRecord } from '../memory-store.mjs';
+import { initializeMemory, enrollProject, writeDraft, confirmForget } from '../memory-store.mjs';
 
 const options = JSON.parse(process.argv[2]);
 if (options.checkpoint) {
@@ -20,7 +20,7 @@ process.send?.({ ready: true });
 process.once('message', async () => {
   try {
     if (options.action === 'write') await writeDraft(options.root, options.projectId, options.record, options.expectedRevision);
-    else if (options.action === 'exclude') await excludeRecord(options.root, options.projectId, options.record.id);
+    else if (options.action === 'forget') await confirmForget(options.root, options.projectId, options.recordId, options.approvalDigest);
     else if (options.action === 'enroll') await enrollProject(options.root, options.identity);
     else if (options.action === 'init') await initializeMemory(options.root);
     else throw new Error('Unknown fixture action');

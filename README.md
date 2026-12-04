@@ -29,6 +29,8 @@ Angle brackets mark required values; square brackets mark optional arguments. Re
 | `piw memory projects` | List enrolled project identities. |
 | `piw memory import <task-id> --project <project-id> [--confirm <preview-digest>]` | Preview a selected report, then confirm its exact digest to import. |
 | `piw memory search <query> --project <project-id>` | Search one project's imported task evidence locally. |
+| `piw memory show <record-id> --project <project-id>` | Inspect a saved excerpt and check whether its report has changed. |
+| `piw memory forget <record-id> --project <project-id> [--confirm <preview-digest>]` | Preview and confirm removal of a local memory record, not its source report. |
 | `piw memory doctor` | Probe local SQLite/FTS availability without indexing. |
 
 ### Pi and model routing
@@ -288,9 +290,11 @@ Reports distinguish recorded results, unverified checks, acceptance, risks, and 
 
 Commits, pushes, publishing, merge requests, reset, clean, and other repository actions require explicit user control.
 
-## Proposed local memory
+## Local task memory
 
-The [task-grounded memory design](docs/memory-design.md) describes an opt-in, project-scoped task search and reviewed knowledge layer. Phase 2 adds explicit, preview-confirmed task-report import and local project-scoped search. **Automatic recall, accepted knowledge, and model-context sharing are not implemented.**
+Use `piw memory search` to find an imported record ID, then `piw memory show` with the same project ID to inspect its saved excerpt and source status. Run `piw memory forget` first without `--confirm`, then rerun it with the displayed `approvalDigest` to remove that exact record revision. Forgetting blocks re-import in that project but leaves the original task report untouched.
+
+See the [task-grounded memory design](docs/memory-design.md) for privacy, recovery, and future plans. **Automatic recall, accepted knowledge, and model-context sharing are not implemented.**
 
 ## Data locations
 

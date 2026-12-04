@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { assertMemorySchema } from './memory-schema.mjs';
 import { ensureDirectory, existingDirectory, readJson, atomicJson, syncDirectory } from './memory-files.mjs';
 import { inspectRepository, resolveIdentity } from './memory-identity.mjs';
@@ -120,29 +120,38 @@ export async function enrollProject(root, identity, { attachTo } = {}) {
     return project.id;
   });
 }
-export function requireReadableProject(root, projectId) {
+function requireProjectRead(root, projectId, allowDisabled) {
   root = existingDirectory(root);
   requireNoWriter(root);
-  requireEnabled(root);
+  if (allowDisabled) settings(root);
+  else requireEnabled(root);
   requireProject(root, projectId);
   requireNoWriter(root);
   return root;
+}
+export function requireReadableProject(root, projectId) {
+  return requireProjectRead(root, projectId, false);
 }
 function readableDirectories(root, projectId) {
   const dir = existingDirectory(location(root, projectId));
   return { dir, records: existingDirectory(path.join(dir, 'records')) };
 }
-function readScopedRecord(records, projectId, recordId, isExcludedDigest) {
+function readScopedRecord(records, projectId, recordId) {
   const record = readJson(path.join(records, `${id(recordId)}.json`), 'record');
-  if (record.projectId !== projectId || record.id !== recordId || record.sources.some(s => isExcludedDigest(s.sha256))) throw new Error('Memory record is excluded or belongs to another project');
+  if (record.projectId !== projectId || record.id !== recordId) throw new Error('Memory record belongs to another project or has the wrong ID');
   return record;
+}
+export function taskEvidenceSource(record) {
+  if (record.kind !== 'task-evidence' || record.sources.length !== 1) throw new Error('Expected imported task evidence with one report source');
+  return record.sources[0];
 }
 export function readRecord(root, projectId, recordId) {
   root = requireReadableProject(root, projectId);
   const { dir, records } = readableDirectories(root, projectId);
   const marks = tombstones(dir);
   if (marks.recordIds.includes(id(recordId))) throw new Error('Memory record is excluded');
-  const record = readScopedRecord(records, projectId, recordId, digest => marks.sourceDigests.includes(digest));
+  const record = readScopedRecord(records, projectId, recordId);
+  if (record.sources.some(s => marks.sourceDigests.includes(s.sha256))) throw new Error('Memory record is excluded');
   // A writer may have started or completed while this reader was loading data.
   requireNoWriter(root);
   const latest = tombstones(dir);
@@ -173,11 +182,11 @@ export function scanProjectRecords(root, projectId, visit) {
     }
     requireNoWriter(root);
   };
-  const isExcludedDigest = digest => excludedDigests.has(digest);
   for (const recordId of ids) {
     if (excludedIds.has(recordId)) continue;
     requireNoWriter(root);
-    visit(readScopedRecord(records, projectId, recordId, isExcludedDigest));
+    const record = readScopedRecord(records, projectId, recordId);
+    if (!record.sources.some(s => excludedDigests.has(s.sha256))) visit(record);
   }
   assertCurrent();
   return assertCurrent;
@@ -199,18 +208,60 @@ export async function writeDraft(root, projectId, record, expectedRevision = 0) 
     return record;
   });
 }
+function commitExclusion(dirs, marks, recordId, sourceDigest) {
+  const newId = !marks.recordIds.includes(id(recordId));
+  const newDigest = sourceDigest && !marks.sourceDigests.includes(sourceDigest);
+  if (newId) marks.recordIds.push(recordId);
+  if (newDigest) marks.sourceDigests.push(sourceDigest);
+  // Publish exclusion first; even a crash before file removal cannot resurrect it.
+  if (newId || newDigest) {
+    try { assertMemorySchema('tombstones', marks); }
+    catch { throw new Error('Memory exclusion limit reached; record was not removed'); }
+    atomicJson(path.join(dirs.dir, 'tombstones.json'), marks, 'tombstones');
+  }
+  fs.rmSync(path.join(dirs.records, `${recordId}.json`), { force: true });
+  syncDirectory(dirs.records);
+}
 export async function excludeRecord(root, projectId, recordId, sourceDigest) {
   root = ensureDirectory(root);
   if (sourceDigest !== undefined && !digest.test(sourceDigest)) throw new Error('Invalid source digest');
   return withLock(root, () => {
     settings(root); requireProject(root, projectId);
-    const dirs = projectDirectories(root, projectId), marks = tombstones(dirs.dir);
-    if (!marks.recordIds.includes(id(recordId))) marks.recordIds.push(recordId);
-    if (sourceDigest && !marks.sourceDigests.includes(sourceDigest)) marks.sourceDigests.push(sourceDigest);
-    // Publish exclusion first; even a crash before file removal cannot resurrect it.
-    atomicJson(path.join(dirs.dir, 'tombstones.json'), marks, 'tombstones');
-    fs.rmSync(path.join(dirs.records, `${recordId}.json`), { force: true });
-    syncDirectory(dirs.records);
+    const dirs = projectDirectories(root, projectId);
+    commitExclusion(dirs, tombstones(dirs.dir), recordId, sourceDigest);
+  });
+}
+function forgetTarget(dirs, marks, projectId, recordId) {
+  let record;
+  // Read even an excluded copy so interrupted deletion can resume. Never return its text.
+  try { record = readScopedRecord(dirs.records, projectId, recordId); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    throw new Error(marks.recordIds.includes(recordId) ? 'Memory record is already forgotten' : 'Memory record not found in this project');
+  }
+  const { sha256 } = taskEvidenceSource(record);
+  const approvalDigest = createHash('sha256').update(JSON.stringify(['memory-forget-v1', projectId, recordId, record])).digest('hex');
+  const preview = { projectId, recordId, revision: record.revision, approvalDigest, cleanupPending: marks.recordIds.includes(recordId),
+    warning: 'Removes the local memory record, prevents re-import and hides records with the same source digest in this project. The original task report is not deleted.' };
+  return { preview, sourceDigest: sha256 };
+}
+export function previewForget(root, projectId, recordId) {
+  root = requireProjectRead(root, projectId, true);
+  const dirs = readableDirectories(root, projectId);
+  const { preview } = forgetTarget(dirs, tombstones(dirs.dir), projectId, recordId);
+  requireNoWriter(root);
+  return preview;
+}
+export async function confirmForget(root, projectId, recordId, approvalDigest) {
+  if (typeof approvalDigest !== 'string' || !digest.test(approvalDigest)) throw new Error('Invalid forget confirmation digest; preview again');
+  root = existingDirectory(root);
+  return withLock(root, () => {
+    settings(root); requireProject(root, projectId);
+    const dirs = readableDirectories(root, projectId), marks = tombstones(dirs.dir);
+    const { preview, sourceDigest } = forgetTarget(dirs, marks, projectId, recordId);
+    if (approvalDigest !== preview.approvalDigest) throw new Error('Forget preview changed or confirmation does not match; preview again');
+    commitExclusion(dirs, marks, recordId, sourceDigest);
+    return { projectId, recordId, revision: preview.revision, forgotten: true, sourceArtifactsDeleted: false };
   });
 }
 export function memoryStorageStatus(root) {
