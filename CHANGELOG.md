@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.5.32 - 2026-12-05
+
+- Add opt-in, project-scoped local task memory with private storage and explicit repository enrollment.
+- Preview and confirm imports of selected task reports. Search and inspect bounded excerpts with source provenance and freshness checks, using a local in-memory SQLite FTS index for search.
+- Preview and confirm forgetting a record without deleting its original task report; project-local exclusions prevent re-import and hide dependent records.
+- Propose and accept an exact revision of a human-reviewed knowledge note. Notes need review after 90 days or when their evidence changes or disappears. Notes are not indexed or shared with models.
+- Add synthetic privacy, isolation, recovery, and performance coverage, plus a runbook for a future opt-in real-data pilot. Nothing is imported automatically. Automatic recall and model-context sharing are not available.
+
 ## 0.5.31 - 2026-12-03
 
 - Fail closed on malformed routing policies instead of permitting unapproved providers.

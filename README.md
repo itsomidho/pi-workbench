@@ -144,7 +144,7 @@ curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/main/install
 Run the same command again to update a recognized archive installation. For a fresh install pinned to a specific release, use the tagged script:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/v0.5.31/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/v0.5.32/install.sh | bash
 ```
 
 Download the script separately if you want to inspect it before running. The daily installer refuses Git checkouts, symlinks, and unrelated directories.
@@ -298,7 +298,7 @@ Use `piw memory search` to find an imported record ID, then `piw memory show` wi
 
 To keep a human-reviewed note, use `memory propose` on an imported evidence ID and `memory accept` on the resulting note ID. Each command requires its own preview and digest confirmation. `show` labels expired notes and notes with changed or missing evidence as needing review. Search still returns task evidence only.
 
-See the [task-grounded memory design](docs/memory-design.md) for privacy, recovery, and future plans. **Automatic recall and model-context sharing are not implemented.**
+See the [task-grounded memory design](docs/memory-design.md) for privacy and recovery, and the [manual memory pilot plan](docs/memory-pilot.md) for a proposed local evaluation. **Automatic recall and model-context sharing are not implemented.**
 
 ## Data locations
 

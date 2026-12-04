@@ -275,12 +275,12 @@ Mandatory deterministic tests:
 - Off mode, SQLite absence/corruption and retrieval failure leave normal Pi tasks usable without invented recall.
 - All read-only tools and searches issue zero external requests.
 
-Pilot, with user-approved sanitized tasks only:
+Pilot, with user-approved sanitized tasks only (see the [manual memory pilot plan](memory-pilot.md) for the approval gate, local-only procedure, and scoring sheet requirements):
 
 - Start with at least 20 representative questions, including failed attempts, outdated advice, unrelated projects and no-answer cases. Split tuning and held-out questions before changing ranking; do not evaluate only exact task-title matches.
 - Human reviewers label relevant evidence before scoring. Target relevant evidence in the top five for at least 80% of answerable held-out questions. Require zero cross-project leakage and zero inherited approvals; report false positives on no-answer cases separately (target <=10%).
 - Benchmark local search against at least 1,000 synthetic records. Initial target: warm-query p95 below 200 ms on a documented machine; separately record fresh-process, import/index costs and cache conditions.
-- Compare similar tasks with and without memory: time to first verified plan, repeated investigative tool calls, context size, total model cost and incorrect reuse. Target at least a 20% reduction in repeated investigation without worse correctness. Do not claim speed improvement from retrieval latency alone or anecdotes.
+- Compare similar tasks with and without memory: time to first verified evidence citation, repeated investigative steps and incorrect reuse. Model context size and cost apply only to a separately approved integration evaluation. Target at least a 20% reduction in repeated investigation without worse correctness. Do not claim speed improvement from retrieval latency alone or anecdotes.
 - Record all failures and limitations. If useful recall or safety gates fail, keep manual task search only; do not compensate by injecting more history.
 
 ### Synthetic search benchmark
