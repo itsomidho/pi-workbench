@@ -240,6 +240,67 @@ test('an empty restrictive policy denies all models; an explicitly permissive on
   assert.equal((await h.route()).model.id, 'general');
 });
 
+test('each user, continuation, retry, and Advisor request reads its policy exactly once', async t => {
+  const h = await harness(t, 'developer');
+  const file = process.env.PI_MODEL_CAPABILITIES_FILE;
+  fs.writeFileSync(file, JSON.stringify({ models: {
+    'test/general': { capabilities: ['coding', 'planning'], tier: 'strong' },
+    'test/reasoning': { capabilities: ['coding', 'planning'], tier: 'strong' },
+  } }));
+  const originalRead = fs.readFileSync;
+  let reads = 0;
+  t.mock.method(fs, 'readFileSync', function (target, ...args) {
+    if (target === file) reads++;
+    return originalRead.call(this, target, ...args);
+  });
+  const first = await h.route();
+  assert.equal(first.model.id, 'general');
+  assert.equal(reads, 1);
+  await h.route({ reason: 'continuation', previous: { model: first.model } });
+  assert.equal(reads, 2);
+  const fallback = await h.route({ reason: 'retry', state: first.state, failed: { model: first.model } });
+  assert.equal(fallback.model.id, 'reasoning');
+  assert.deepEqual(fallback.state.failedModels, ['test/general']);
+  assert.equal(reads, 3);
+  h.ctx.modelRegistry.streamSimple = model => ({ result: async () => ({ provider: model.provider, model: model.id, stopReason: 'stop', content: [{ type: 'text', text: 'Analysis.' }] }) });
+  const advisor = h.tools.get('think_advisor');
+  await advisor.execute('advisor', { brief: 'Review supplied evidence' }, undefined, undefined, h.ctx);
+  assert.equal(reads, 4);
+  fs.writeFileSync(file, '{invalid-private-policy');
+  await assert.rejects(advisor.execute('advisor', { brief: 'Review again' }, undefined, undefined, h.ctx), /Cannot read or validate model capability policy/);
+  assert.equal(reads, 5, 'Advisor must not reuse an earlier valid snapshot');
+});
+
+test('selection uses one consistent snapshot and reloads policy on the next request', async t => {
+  const h = await harness(t, 'developer');
+  const file = process.env.PI_MODEL_CAPABILITIES_FILE;
+  fs.writeFileSync(file, JSON.stringify({ models: {
+    'test/general': { capabilities: ['coding'], tier: 'strong' },
+  } }));
+  h.ctx.modelRegistry.getAvailable = () => {
+    // Simulate an edit after validation but before filtering and scoring.
+    fs.writeFileSync(file, JSON.stringify({ models: {}, defaults: { allowUnlistedModels: false } }));
+    return [h.general, h.reasoning];
+  };
+  assert.equal((await h.route()).model.id, 'general');
+  await assert.rejects(h.route(), /No accessible model/, 'Next request must see the restrictive edit');
+  fs.unlinkSync(file);
+  assert.equal((await h.route()).model.id, 'general', 'A missing file keeps the existing permissive default');
+});
+
+for (const reason of ['user', 'continuation', 'retry']) {
+  test(`a previously valid policy is revalidated on ${reason}`, async t => {
+    const h = await harness(t, 'developer');
+    const file = process.env.PI_MODEL_CAPABILITIES_FILE;
+    fs.writeFileSync(file, JSON.stringify({ models: { 'test/general': { capabilities: ['coding'], tier: 'strong' } } }));
+    const first = await h.route();
+    fs.writeFileSync(file, '{invalid-private-policy');
+    const request = { reason, state: first.state, previous: { model: first.model } };
+    if (reason === 'retry') request.failed = { model: first.model };
+    await assert.rejects(h.route(request), /Cannot read or validate model capability policy/);
+  });
+}
+
 test('legacy bare policies remain usable', async t => {
   const h = await harness(t, 'developer');
   fs.writeFileSync(process.env.PI_MODEL_CAPABILITIES_FILE, JSON.stringify({

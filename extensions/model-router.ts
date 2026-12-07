@@ -16,6 +16,7 @@ type Requirements = {
 
 type RouterState = { provider: string; id: string; complexity?: Complexity; failedModels?: string[] };
 type RouterRequest = ModelRouteRequest<RouterState>;
+type CapabilityPolicy = { models: Record<string, any>; stages: Record<string, string[]>; allowUnlistedModels: boolean };
 
 const ROUTER_PROVIDER = "router";
 const ROLE_ENV = "PI_ROUTER_ROLE";
@@ -79,7 +80,7 @@ function satisfies(model: any, wanted: Requirements): boolean {
   if (wanted.vision && !model.input?.includes("image")) return false;
   return true;
 }
-function capabilityPolicy(): { models: Record<string, any>; stages: Record<string, string[]>; allowUnlistedModels: boolean } {
+function capabilityPolicy(): CapabilityPolicy {
   const file = workbenchPaths().modelCapabilities;
   try {
     const policy = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -107,14 +108,14 @@ function capabilityPolicy(): { models: Record<string, any>; stages: Record<strin
     throw new Error("Cannot read or validate model capability policy. Fix it before routing (piw model-capabilities validate).");
   }
 }
-function modelPolicy(model: any): { capabilities?: string[]; tier?: string; enabled?: boolean } {
+function modelPolicy(model: any, snapshot: CapabilityPolicy): { capabilities?: string[]; tier?: string; enabled?: boolean } {
   const inline = model.workbenchRouting ?? model.routing;
   if (inline && typeof inline === "object") return inline;
-  return capabilityPolicy().models[`${model.provider}/${model.id}`] ?? {};
+  return snapshot.models[`${model.provider}/${model.id}`] ?? {};
 }
-function score(model: any, wanted: Requirements): number {
+function score(model: any, wanted: Requirements, snapshot: CapabilityPolicy): number {
   if (!satisfies(model, wanted)) return Number.NEGATIVE_INFINITY;
-  const policy = modelPolicy(model);
+  const policy = modelPolicy(model, snapshot);
   let value = 0;
   if (policy.capabilities?.includes(wanted.capability)) value += 250;
   if (wanted.reasoning) value += model.reasoning === true ? 100 : -100;
@@ -132,16 +133,15 @@ function available(ctx: ExtensionContext): any[] {
   return scoped.length ? scoped : (ctx.modelRegistry.getAvailable() as any[]);
 }
 
-function choose(ctx: ExtensionContext, wanted: Requirements, excluded = new Set<string>(), preferred?: any): any {
+function choose(ctx: ExtensionContext, wanted: Requirements, policy: CapabilityPolicy, excluded = new Set<string>(), preferred?: any): any {
   const explicitProvider = process.env[PROVIDER_ENV];
   const explicitModel = process.env[MODEL_ENV];
-  const policy = capabilityPolicy();
   let candidates = available(ctx).filter((model) => model.provider !== ROUTER_PROVIDER && !excluded.has(`${model.provider}/${model.id}`));
   if (!policy.allowUnlistedModels) candidates = candidates.filter((model) => Object.hasOwn(policy.models, `${model.provider}/${model.id}`));
   const allowlist = policy.stages[wanted.capability];
   if (allowlist?.length) candidates = candidates.filter((model) => allowlist.includes(`${model.provider}/${model.id}`));
-  const declared = candidates.filter((model) => modelPolicy(model).capabilities?.length);
-  if (declared.length) candidates = candidates.filter((model) => modelPolicy(model).enabled !== false && modelPolicy(model).capabilities?.includes(wanted.capability));
+  const declared = candidates.filter((model) => modelPolicy(model, policy).capabilities?.length);
+  if (declared.length) candidates = candidates.filter((model) => modelPolicy(model, policy).enabled !== false && modelPolicy(model, policy).capabilities?.includes(wanted.capability));
   if (explicitProvider || explicitModel) {
     const selected = candidates.find((model) =>
       (!explicitProvider || model.provider === explicitProvider) &&
@@ -160,7 +160,7 @@ function choose(ctx: ExtensionContext, wanted: Requirements, excluded = new Set<
     return selected;
   }
   const ranked = candidates
-    .map((model) => ({ model, score: score(model, wanted) }))
+    .map((model) => ({ model, score: score(model, wanted, policy) }))
     .filter((entry) => Number.isFinite(entry.score))
     .sort((a, b) => b.score - a.score);
   const selected = ranked[0]?.model;
@@ -174,8 +174,9 @@ function choose(ctx: ExtensionContext, wanted: Requirements, excluded = new Set<
 }
 
 function route(request: RouterRequest, ctx: ExtensionContext): ModelRoute<RouterState> {
-  // Validate even on sticky continuations, which otherwise skip choose().
-  capabilityPolicy();
+  // One validated snapshot per request, including retries and sticky continuations.
+  // Never cache across requests: policy edits and read failures must remain visible.
+  const policy = capabilityPolicy();
   const failed = request.failed?.model;
   const complexity = request.state?.complexity ?? activeComplexity;
   // Branch-local quarantine for this retry chain, not a global account blacklist.
@@ -183,7 +184,7 @@ function route(request: RouterRequest, ctx: ExtensionContext): ModelRoute<Router
   const failedModels = new Set<string>(request.reason === "retry" && Array.isArray(request.state?.failedModels) ? request.state.failedModels : []);
   if (failed) failedModels.add(`${failed.provider}/${failed.id}`);
   const sticky = request.reason === "continuation" && !failed ? request.previous?.model : undefined;
-  const selected = sticky ?? choose(ctx, requirements(request), failedModels);
+  const selected = sticky ?? choose(ctx, requirements(request), policy, failedModels);
   return {
     model: selected,
     thinkingLevel: complexity === "complex" ? "high" : complexity === "simple" ? "low" : request.thinkingLevel ?? "medium",
@@ -237,7 +238,7 @@ export default function (pi: ExtensionAPI) {
       if (advisorRunning) throw new Error("An Advisor request is already running in this session.");
       advisorRunning = true;
       try {
-        const model = choose(ctx, ROLE_REQUIREMENTS["think-advisor"], new Set(), ctx.model);
+        const model = choose(ctx, ROLE_REQUIREMENTS["think-advisor"], capabilityPolicy(), new Set(), ctx.model);
         return toolResult(await runThinkAdvisor({ registry: ctx.modelRegistry, model, brief: params.brief, signal }));
       } finally { advisorRunning = false; }
     },

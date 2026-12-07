@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.5.34 - 2026-12-07
+
+- Reuse one validated router policy snapshot per request and Advisor invocation, preserving fresh validation on retries and continuations without a cross-request cache.
+- Add router policy read-count/freshness regressions and a network-free synthetic benchmark with documented before/after results.
+
 ## 0.5.33 - 2026-12-05
 
 - Start Pi with bare `piw` or direct Pi flags such as `piw --list-models`. Keep `piw run` as a compatibility alias and Workbench subcommands unchanged.
