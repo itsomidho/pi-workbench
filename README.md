@@ -212,7 +212,7 @@ Direct `pi` does not load Workbench provider files. Use `piw` unless you intenti
 ```fish
 PI_ROUTER_TRACE=1 piw
 PI_ROUTER_ROLE=debugger piw
-PI_ROUTER_PROVIDER=openai-codex piw
+PI_ROUTER_PROVIDER=provider-a piw
 ```
 
 Configure optional role-specific model allowlists with the `piw model-capabilities` commands:

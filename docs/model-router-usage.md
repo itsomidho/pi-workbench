@@ -140,7 +140,7 @@ With `router/auto`, the effective candidates are the available models in the ses
 ## Restrict selection
 
 ```fish
-PI_ROUTER_PROVIDER=openai-codex piw
+PI_ROUTER_PROVIDER=provider-a piw
 PI_ROUTER_MODEL=provider-a/model-id piw
 PI_ROUTER_TRACE=1 piw
 ```
@@ -151,7 +151,7 @@ Catalog entries can be inaccessible under the provider account's guardrails even
 
 ```fish
 # Example: route only within a model verified for this installation/account.
-piw --models 'openai-codex/<approved-model>'
+piw --models 'provider-a/<approved-model>'
 # Multiple approved candidates allow fallback inside that scope.
 piw --models 'provider/model-one,provider/model-two'
 ```
