@@ -29,8 +29,16 @@ function routingPolicy(raw, models) {
   if (Object.hasOwn(raw, 'complexity')) {
     fields(raw.complexity, complexities, 'complexity');
     for (const [level, value] of Object.entries(raw.complexity)) {
-      fields(value, ['minTier', 'preferredTier'], 'complexity preference');
-      for (const [key, tier] of Object.entries(value)) routing.complexity[level][key] = choice(tier, tiers, key);
+      fields(value, ['minTier', 'preferredTier', 'minTierByCapability'], 'complexity preference');
+      const override = value.minTierByCapability;
+      for (const key of ['minTier', 'preferredTier']) {
+        if (Object.hasOwn(value, key)) routing.complexity[level][key] = choice(value[key], tiers, key);
+      }
+      if (override === undefined) continue;
+      fields(override, capabilities, 'complexity capability floor');
+      routing.complexity[level].minTierByCapability = Object.fromEntries(
+        Object.entries(override).map(([cap, tier]) => [cap, choice(tier, tiers, `${level} ${cap} floor`)]),
+      );
     }
   }
   if (Object.hasOwn(raw, 'minTierByCapability')) {

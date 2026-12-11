@@ -1,6 +1,6 @@
 {
   "name": "pi-workbench",
-  "version": "0.5.35",
+  "version": "0.5.36",
   "private": true,
   "description": "Portable, vendor-neutral Pi configuration, workflows, standards, and adapter tooling.",
   "type": "module",

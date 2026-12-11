@@ -60,6 +60,24 @@ test('economic modes are deterministic, distinguish unknown cost, and never defe
   assert.equal(rankEconomicCandidates(tie, 'economy')[0].key, 'synthetic/a');
 });
 
+test('a capability can lower only its own complexity floor without weakening others', () => {
+  const routing = normalize({ version: 2, models: { 'synthetic/a': declaration, 'synthetic/b': { ...declaration, tier: 'strong' } }, routing: {
+    complexity: { complex: { minTier: 'strong', preferredTier: 'expert', minTierByCapability: { qa: 'standard' } } },
+    minTierByCapability: { security: 'expert' },
+  } }).routing;
+  const standard = model('a', 1);
+  const asQa = assessEconomicCandidate({ model: standard, declaration, routing, capability: 'qa', complexity: 'complex', score: 1, now: 200 });
+  assert.equal(asQa.eligible, true);
+  assert.equal(asQa.minimumTier, 'standard');
+  const asCoding = assessEconomicCandidate({ model: standard, declaration, routing, capability: 'coding', complexity: 'complex', score: 1, now: 200 });
+  assert.equal(asCoding.eligible, false, 'other capabilities keep the complex floor');
+  assert.deepEqual(asCoding.reasons, ['below-quality-floor']);
+  const asSecurity = assessEconomicCandidate({ model: standard, declaration, routing, capability: 'security', complexity: 'simple', score: 1, now: 200 });
+  assert.equal(asSecurity.eligible, false, 'global capability floor still applies');
+  assert.throws(() => normalize({ version: 2, models: { 'synthetic/a': declaration }, routing: { complexity: { complex: { minTierByCapability: { unknown: 'standard' } } } } }));
+  assert.throws(() => normalize({ version: 2, models: { 'synthetic/a': declaration }, routing: { complexity: { complex: { minTierByCapability: { qa: 'cheap' } } } } }));
+});
+
 test('quota contract supports shared, independent, overlapping and missing groups in native units', () => {
   const routing = policy({ quotaGroups: { shared: { models: ['synthetic/a', 'synthetic/b'] }, independent: { models: ['synthetic/c'] }, monthly: { models: ['synthetic/a'] } } }).routing;
   const readings = { shared: snapshot(100, 'tokens'), independent: snapshot(25, 'credits'), monthly: snapshot(1, 'usd') };

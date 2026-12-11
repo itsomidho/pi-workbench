@@ -36,7 +36,10 @@ export function assessEconomicCandidate({ model, declaration, routing, capabilit
   const key = `${model.provider}/${model.id}`;
   const preference = routing.complexity[complexity];
   const tier = tiers.indexOf(declaration.tier);
-  const floor = Math.max(tiers.indexOf(preference.minTier), tiers.indexOf(routing.minTierByCapability[capability] ?? 'standard'));
+  // A per-capability override replaces this level's floor for that capability.
+  // The global capability floor remains an independent lower bound.
+  const levelFloor = preference.minTierByCapability?.[capability] ?? preference.minTier;
+  const floor = Math.max(tiers.indexOf(levelFloor), tiers.indexOf(routing.minTierByCapability[capability] ?? 'standard'));
   const estimatedCostUsd = estimateModelCost(model, routing.estimate);
   const quota = assessQuota(key, routing, readQuota, now);
   const reasons = [];

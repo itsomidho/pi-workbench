@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.36 - 2026-12-11
+
+- Allow `routing.complexity.<level>.minTierByCapability` so one capability can use a lower floor at a complexity level without weakening other capabilities or the top-level capability floor.
+
 ## 0.5.35 - 2026-12-09
 
 - Add opt-in, provider-neutral economic routing: version-2 policy modes (`quality`, `balanced`, `economy`), role/capability and complexity quality floors, and catalog-based cost comparison.

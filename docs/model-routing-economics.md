@@ -61,7 +61,7 @@ The wizard writes version 2 for you; the example below documents the full shape 
     "complexity": {
       "simple": { "minTier": "standard", "preferredTier": "standard" },
       "moderate": { "minTier": "standard", "preferredTier": "strong" },
-      "complex": { "minTier": "strong", "preferredTier": "expert" }
+      "complex": { "minTier": "strong", "preferredTier": "expert", "minTierByCapability": { "qa": "standard" } }
     },
     "minTierByCapability": { "security": "expert" },
     "quotaGroups": {
@@ -72,7 +72,7 @@ The wizard writes version 2 for you; the example below documents the full shape 
 }
 ```
 
-`routing: {}` uses `balanced`, allows unknown cost/quota, and compares a fixed 10,000-input/1,000-output-token workload with no cache reads. Default complexity preferences are standard/strong/expert respectively; **all default floors are standard**. Configure stronger floors explicitly. `minTierByCapability` uses the existing work capabilities (`planning`, `coding`, `debugging`, `review`, `qa`, `testing`, `security`); role names map to them. The effective floor is the higher of the capability and complexity floors. Preferred tiers are preferences, never tier ceilings.
+`routing: {}` uses `balanced`, allows unknown cost/quota, and compares a fixed 10,000-input/1,000-output-token workload with no cache reads. Default complexity preferences are standard/strong/expert respectively; **all default floors are standard**. Configure stronger floors explicitly. `minTierByCapability` uses the existing work capabilities (`planning`, `coding`, `debugging`, `review`, `qa`, `testing`, `security`); role names map to them. It can appear at the top level (applies to every complexity) and inside a complexity entry, where it **replaces that level's `minTier` for the named capability only**. The effective floor is the higher of the resulting level floor and the top-level capability floor. That is how, for example, `qa` can stay on a `standard` vision model at `complex` while `security` keeps an `expert` floor and every other capability keeps the `complex` floor. Preferred tiers are preferences, never tier ceilings.
 
 Economic mode requires a saved, user-approved model tier; adapter inline self-ratings cannot supply or override quality floors. These declarations are not benchmark results. A model not declared in the policy cannot satisfy even the standard floor. Catalog reasoning, tools, vision and context checks remain mandatory. Scope, stage allowlists, disabled flags and explicit pins remain restrictions, not ranking bonuses.
 
