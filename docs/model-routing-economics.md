@@ -77,6 +77,26 @@ The wizard writes version 2 for you; the example below documents the full shape 
 
 Economic mode requires a saved, user-approved model tier; adapter inline self-ratings cannot supply or override quality floors. These declarations are not benchmark results. A model not declared in the policy cannot satisfy even the standard floor. Catalog reasoning, tools, vision and context checks remain mandatory. Scope, stage allowlists, disabled flags and explicit pins remain restrictions, not ranking bonuses.
 
+### Stable and opportunistic providers
+
+A floor is an availability promise; a tier is only a ranking input. Set floors at tiers your **always-available** providers can satisfy, and let intermittent providers earn selection through tier fit instead of gating a capability on them.
+
+- Declaring an `expert` model is safe. Requiring `expert` for a capability is only safe when a stable provider can reach `expert`.
+- If the only `expert` model belongs to an organization or trial provider that appears intermittently, `security: expert` turns every outage into a hard stop (`no-eligible-model`) for that capability.
+- Keep opportunistic models in the stage allowlists and in `preferredTier`: when they are reachable they win on tier fit, and when they disappear the stable candidate still serves the request.
+- The router has no independent uptime signal. It sees only Pi's current catalog and credentials, so an unavailable provider is simply absent — that absence must not be the sole path to a mandatory capability.
+
+```json
+"routing": {
+  "complexity": {
+    "complex": { "minTier": "strong", "preferredTier": "expert", "minTierByCapability": { "qa": "standard" } }
+  },
+  "minTierByCapability": { "security": "strong" }
+}
+```
+
+Here `expert` remains reachable as a preference while every floor stays satisfiable by a stable `strong` model. Verify with `piw model-capabilities floors [path]`, then run one real request per critical capability twice: once with the opportunistic provider configured, once without it, and confirm the second run still answers rather than stopping.
+
 ### Ranking
 
 All modes first exclude models below the floor, models with exhausted quotas, and models denied by unknown-data rules. Then:

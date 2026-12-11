@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.38 - 2026-12-11
+
+- Document how to treat intermittent organization or trial providers: keep mandatory floors satisfiable by stable providers and let opportunistic models win through tier preference instead of gating a capability.
+
 ## 0.5.37 - 2026-12-11
 
 - Add `piw model-capabilities floors [path]` to print the enforced quality floor per capability and complexity, using the same resolver as routing and marking per-capability overrides.
