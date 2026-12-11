@@ -17,7 +17,7 @@ function writePolicy(file, contents) {
   fs.chmodSync(file, 0o600);
 }
 function usage() {
-  console.log(`Usage:\n  piw model-capabilities init [path]\n  piw model-capabilities list [path]\n  piw model-capabilities validate [path]\n\nThe interactive initializer never contacts providers and never handles credentials.`);
+  console.log(`Usage:\n  piw model-capabilities init [path]\n  piw model-capabilities list [path]\n  piw model-capabilities validate [path]\n\nThe interactive initializer never contacts providers and never handles credentials.\nBlank economic mode keeps version 1; choosing quality, balanced or economy writes version 2.`);
 }
 
 const [action, pathArg, ...rest] = process.argv.slice(2);
@@ -48,6 +48,53 @@ const ask = async question => {
   if (scriptedInput) { output.write(question); return scriptedInput.shift() ?? ''; }
   return rl.question(question);
 };
+// Blank keeps the default; an invalid answer re-prompts instead of writing a
+// policy the runtime would later reject.
+const pick = async (question, allowed, fallback) => {
+  while (true) {
+    const value = (await ask(question)).trim().toLowerCase() || fallback;
+    if (value === undefined) return undefined;
+    if (allowed.includes(value)) return value;
+    output.write(`Choose one of: ${allowed.join(', ')}.\n`);
+  }
+};
+async function askEconomics(models) {
+  const mode = await pick('Economic routing mode (quality, balanced, economy; blank = keep capability-only routing): ', ['quality', 'balanced', 'economy'], undefined);
+  if (!mode) return undefined;
+  const unknownCost = await pick('Unknown catalog cost (allow, deny) [allow]: ', ['allow', 'deny'], 'allow');
+  const unknownQuota = await pick('Unknown quota data (allow, deny) [allow]: ', ['allow', 'deny'], 'allow');
+  const routing = { mode, unknownCost, unknownQuota };
+  while (true) {
+    const raw = (await ask('Minimum tier per capability, for example security=expert (comma-separated, blank = all standard): ')).trim();
+    if (!raw) break;
+    const floors = {};
+    let invalid = null;
+    for (const entry of raw.split(',').map(value => value.trim()).filter(Boolean)) {
+      const [cap, tier, ...extra] = entry.split('=').map(value => value.trim());
+      if (extra.length || !capabilities.includes(cap) || !tiers.includes(tier)) { invalid = entry; break; }
+      floors[cap] = tier;
+    }
+    if (invalid) { output.write(`Invalid floor: ${invalid}.\n`); continue; }
+    routing.minTierByCapability = floors;
+    break;
+  }
+  while (true) {
+    const raw = (await ask('Quota groups as group=model+model, comma-separated (blank = none): ')).trim();
+    if (!raw) break;
+    const groups = {};
+    let invalid = null;
+    for (const entry of raw.split(',').map(value => value.trim()).filter(Boolean)) {
+      const [id, members, ...extra] = entry.split('=').map(value => value.trim());
+      const list = (members ?? '').split('+').map(value => value.trim()).filter(Boolean);
+      if (extra.length || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(id ?? '') || !list.length || list.some(key => !Object.hasOwn(models, key))) { invalid = entry; break; }
+      groups[id] = { models: list };
+    }
+    if (invalid) { output.write(`Invalid quota group: ${invalid}.\n`); continue; }
+    routing.quotaGroups = groups;
+    break;
+  }
+  return routing;
+}
 try {
   console.log(`Creating ${file}`);
   console.log('Enter approved physical models. Use provider/model, for example provider-a/model-id or provider-b/model-id. Leave provider/model blank when finished.');
@@ -66,7 +113,8 @@ try {
     if (value) stages[capability] = value.split(',').map(model => model.trim()).filter(Boolean);
   }
   if (!Object.keys(models).length) throw new Error('Add at least one approved model.');
-  const policy = normalize({ version: 1, defaults: { allowUnlistedModels: false }, models, stages });
+  const routing = await askEconomics(models);
+  const policy = normalize({ version: routing ? 2 : 1, defaults: { allowUnlistedModels: false }, models, stages, ...(routing ? { routing } : {}) });
   const contents = `${JSON.stringify(policy, null, 2)}\n`;
   writePolicy(file, contents);
   console.log(`Created ${file}`);

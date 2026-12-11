@@ -31,7 +31,7 @@ A quota **group** represents a shared consumption pool, not a provider. A group 
 
 ## Policy example
 
-Merge these settings with your approved exact catalog IDs; placeholders are not installed models. Edit a copy first and validate it. Do not copy quota group membership from another account.
+The wizard writes version 2 for you; the example below documents the full shape for manual edits. Replace placeholders with approved exact catalog IDs — they are not installed models — and validate a copy before use. Do not copy quota group membership from another account.
 
 ```json
 {
@@ -140,7 +140,7 @@ piw model-capabilities list /path/to/policy.json
 PI_MODEL_CAPABILITIES_FILE=/path/to/policy.json PI_ROUTER_TRACE=1 piw
 ```
 
-`init` still creates version 1 interactively; version 2 is an explicit manual opt-in. Runtime and CLI use the same parser. Unknown versions/fields, malformed enums and references are rejected, not silently stripped. Existing supported version-1/bare-map policies remain supported; remove previously ignored custom fields before upgrading. An empty restrictive policy is valid and denies all candidates.
+`init` asks for an economic mode after the stage allowlists; leaving that blank keeps version 1. Choosing a mode prompts for unknown-data handling, optional per-capability tier floors (`security=expert`) and optional quota groups (`pool=provider-a/model-one+provider-a/model-two`). Invalid answers re-prompt, and the saved file is validated by the same strict parser the runtime uses. Runtime and CLI use the same parser. Unknown versions/fields, malformed enums and references are rejected, not silently stripped. Existing supported version-1/bare-map policies remain supported; remove previously ignored custom fields before upgrading. An empty restrictive policy is valid and denies all candidates.
 
 `router_status` and `/router-status` expose `lastEconomicDecision`: mode, selection reason, selected model, and the assessed capability-eligible candidates' floor/preferred tier, estimated cost, quota freshness and rejection reasons. This is a **session-local decision diagnostic**, not branch-local historical dispatch proof or a promise about the next request. It can describe an Advisor call. Legacy decisions clear it to null. `PI_ROUTER_TRACE=1` prints economic diagnostics without full catalog objects, snapshots, credentials or message contents. Actual response metadata remains the source of physical dispatch evidence.
 

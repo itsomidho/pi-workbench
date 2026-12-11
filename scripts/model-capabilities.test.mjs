@@ -78,6 +78,44 @@ test('capability policy validation rejects unknown capabilities and stage models
   assert.throws(() => execFileSync(process.execPath, [cli, 'validate', file], { encoding: 'utf8', stdio: 'pipe' }), error => error.status === 2 && /Invalid capabilities/.test(error.stderr));
 });
 
+test('interactive init can opt into version-2 economic routing with retried invalid answers', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-model-capabilities-economic-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'model-capabilities.json');
+  const input = [
+    'provider-a/small', 'coding,testing', 'standard', '',
+    '', '', '', '', '', '', '',
+    'fast', 'economy', 'sometimes', '', 'deny',
+    'security=expert,unknown=strong', 'good', 'security=expert',
+    'pool=provider-a/missing', 'pool=provider-a/small',
+    '',
+  ].join('\n') + '\n';
+  const output = execFileSync(process.execPath, [cli, 'init', file], { input, encoding: 'utf8' });
+  const policy = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.match(output, /Choose one of: quality, balanced, economy/);
+  assert.match(output, /Invalid floor: unknown=strong/);
+  assert.match(output, /Invalid quota group: pool=provider-a\/missing/);
+  assert.equal(policy.version, 2);
+  assert.equal(policy.routing.mode, 'economy');
+  assert.equal(policy.routing.unknownCost, 'allow');
+  assert.equal(policy.routing.unknownQuota, 'deny');
+  assert.deepEqual(policy.routing.minTierByCapability, { security: 'expert' });
+  assert.deepEqual(policy.routing.quotaGroups, { pool: { models: ['provider-a/small'] } });
+  assert.equal(policy.routing.complexity.complex.preferredTier, 'expert');
+  assert.match(execFileSync(process.execPath, [cli, 'validate', file], { encoding: 'utf8' }), /Valid capability policy/);
+});
+
+test('interactive init keeps version 1 when economic routing is left blank', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-model-capabilities-v1-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'model-capabilities.json');
+  const input = ['provider-a/small', 'coding', 'standard', '', '', '', '', '', '', '', '', ''].join('\n') + '\n';
+  execFileSync(process.execPath, [cli, 'init', file], { input, encoding: 'utf8' });
+  const policy = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(policy.version, 1);
+  assert.equal(policy.routing, undefined);
+});
+
 test('CLI preserves economic policy settings and uses the same strict versioned contract', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-model-economic-cli-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
