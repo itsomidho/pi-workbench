@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.35 - 2026-12-09
 
 - Add opt-in, provider-neutral economic routing: version-2 policy modes (`quality`, `balanced`, `economy`), role/capability and complexity quality floors, and catalog-based cost comparison.
 - Separate estimated USD cost from native quota membership. Trusted extensions publish bounded, expiring quota snapshots over an acknowledged event bridge; shared groups span models and providers. No live provider integration is bundled.
