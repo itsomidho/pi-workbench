@@ -13,11 +13,11 @@ test('interactive capability policy init displays the exact policy it saves', t 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'model-capabilities.json');
   const input = [
-    'openai-codex/gpt-5',
+    'example/model-a',
     'planning,coding,review',
     'strong',
     '',
-    'openai-codex/gpt-5',
+    'example/model-a',
     '', '', '', '', '', '', 
   ].join('\n') + '\n';
   const output = execFileSync(process.execPath, [cli, 'init', file], { input, encoding: 'utf8' });
@@ -29,15 +29,15 @@ test('interactive capability policy init displays the exact policy it saves', t 
   const policy = JSON.parse(saved);
   assert.equal(policy.version, 1);
   assert.equal(policy.defaults.allowUnlistedModels, false);
-  assert.deepEqual(policy.models['openai-codex/gpt-5'].capabilities, ['planning', 'coding', 'review']);
-  assert.deepEqual(policy.stages.planning, ['openai-codex/gpt-5']);
+  assert.deepEqual(policy.models['example/model-a'].capabilities, ['planning', 'coding', 'review']);
+  assert.deepEqual(policy.stages.planning, ['example/model-a']);
   assert.deepEqual(policy.stages.qa, []);
   assert.deepEqual(policy.stages.testing, []);
   assert.deepEqual(Object.keys(policy.stages), ['planning', 'coding', 'debugging', 'review', 'qa', 'testing', 'security']);
-  assert.equal(Object.keys(policy.models).some(key => key.toLowerCase().includes('tabdl')), false);
+  assert.equal(Object.keys(policy.models).some(key => key.toLowerCase().includes('example-other')), false);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.match(execFileSync(process.execPath, [cli, 'validate', file], { encoding: 'utf8' }), /Valid capability policy/);
-  assert.match(execFileSync(process.execPath, [cli, 'list', file], { encoding: 'utf8' }), /openai-codex\/gpt-5/);
+  assert.match(execFileSync(process.execPath, [cli, 'list', file], { encoding: 'utf8' }), /example\/model-a/);
 });
 
 test('capability policy accepts slash-containing model IDs in models and stage allowlists', t => {
