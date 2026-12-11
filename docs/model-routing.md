@@ -18,7 +18,7 @@ See [the session-scope examples](model-router-usage.md#session-model-scope) for 
 
 ## Current behavior
 
-An existing unreadable or malformed model capability policy stops routing, including retries, continuations, and Advisor selection. It never silently permits unapproved providers. Validate or repair it with `piw model-capabilities validate`; an empty restrictive model list denies all candidates. A missing policy retains the default metadata-based behavior.
+An existing unreadable or malformed model capability policy stops routing, including retries, continuations, and Advisor selection. It never silently permits unapproved providers. The error names the offending field or provider/model without echoing file contents; validate or repair it with `piw model-capabilities validate`, then reload Workbench. An empty restrictive model list denies all candidates. A missing policy retains the default metadata-based behavior.
 
 - Use the session's scoped models when provided, otherwise Pi's available model catalog. Provider adapters expose connectivity, credentials, catalog metadata, and health, not workflow policy.
 - Roles specify a work capability (`planning`, `coding`, `debugging`, `review`, `qa`, `testing`, or `security`) plus reasoning, tool-protocol support, vision, and minimum context-window requirements. Task complexity (`simple`, `moderate`, or `complex`) adjusts reasoning/context requirements and selected thinking level.
