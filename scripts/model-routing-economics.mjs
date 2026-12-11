@@ -32,14 +32,21 @@ export function assessQuota(modelKey, routing, readQuota = () => undefined, now 
   return { status, groups: meters, allowed: status !== 'exhausted' && (status !== 'unknown' || routing.unknownQuota === 'allow') };
 }
 
+// Single source of truth for the effective quality floor, shared by ranking and
+// the CLI so a displayed floor cannot drift from the enforced one.
+export function effectiveFloor(routing, capability, complexity) {
+  const preference = routing.complexity[complexity];
+  // A per-capability override replaces this level's floor for that capability.
+  // The global capability floor remains an independent lower bound.
+  const levelFloor = preference.minTierByCapability?.[capability] ?? preference.minTier;
+  return Math.max(tiers.indexOf(levelFloor), tiers.indexOf(routing.minTierByCapability[capability] ?? 'standard'));
+}
+
 export function assessEconomicCandidate({ model, declaration, routing, capability, complexity, score, readQuota, now }) {
   const key = `${model.provider}/${model.id}`;
   const preference = routing.complexity[complexity];
   const tier = tiers.indexOf(declaration.tier);
-  // A per-capability override replaces this level's floor for that capability.
-  // The global capability floor remains an independent lower bound.
-  const levelFloor = preference.minTierByCapability?.[capability] ?? preference.minTier;
-  const floor = Math.max(tiers.indexOf(levelFloor), tiers.indexOf(routing.minTierByCapability[capability] ?? 'standard'));
+  const floor = effectiveFloor(routing, capability, complexity);
   const estimatedCostUsd = estimateModelCost(model, routing.estimate);
   const quota = assessQuota(key, routing, readQuota, now);
   const reasons = [];

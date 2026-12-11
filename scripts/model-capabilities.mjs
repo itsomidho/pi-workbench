@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { workbenchPaths } from "./workbench-paths.mjs";
-import { capabilities, tiers, modelKey, normalizeCapabilityPolicy as normalize } from './model-routing-policy.mjs';
+import { capabilities, tiers, complexities, modelKey, normalizeCapabilityPolicy as normalize } from './model-routing-policy.mjs';
+import { effectiveFloor } from './model-routing-economics.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
@@ -17,7 +18,7 @@ function writePolicy(file, contents) {
   fs.chmodSync(file, 0o600);
 }
 function usage() {
-  console.log(`Usage:\n  piw model-capabilities init [path]\n  piw model-capabilities list [path]\n  piw model-capabilities validate [path]\n\nThe interactive initializer never contacts providers and never handles credentials.\nBlank economic mode keeps version 1; choosing quality, balanced or economy writes version 2.`);
+  console.log(`Usage:\n  piw model-capabilities init [path]\n  piw model-capabilities list [path]\n  piw model-capabilities validate [path]\n  piw model-capabilities floors [path]\n\nThe interactive initializer never contacts providers and never handles credentials.\nBlank economic mode keeps version 1; choosing quality, balanced or economy writes version 2.\n'floors' prints the enforced quality floor per capability and complexity (requires economic routing).`);
 }
 
 const [action, pathArg, ...rest] = process.argv.slice(2);
@@ -35,6 +36,30 @@ if (action === 'list') {
     for (const [stage, models] of Object.entries(policy.stages)) console.log(`${stage}: ${models.join(', ')}`);
     if (policy.routing) console.log(`routing: ${JSON.stringify(policy.routing)}`);
   } catch (error) { console.error(`Cannot read capability policy: ${error.message}`); process.exit(2); }
+  process.exit(0);
+}
+if (action === 'floors') {
+  try {
+    const policy = readPolicy(file);
+    if (!policy.routing) throw new Error('Economic routing is not enabled; add a version-2 "routing" object or run init.');
+    const routing = policy.routing;
+    const overrides = new Set();
+    for (const level of complexities) {
+      for (const cap of Object.keys(routing.complexity[level].minTierByCapability ?? {})) overrides.add(`${cap}/${level}`);
+    }
+    const header = ['capability', ...complexities];
+    const rows = capabilities.map(cap => [cap, ...complexities.map(level => `${tiers[effectiveFloor(routing, cap, level)]}${overrides.has(`${cap}/${level}`) ? '*' : ''}`)]);
+    const widths = header.map((value, i) => Math.max(value.length, ...rows.map(row => row[i].length)));
+    const render = row => row.map((value, i) => i === 0 ? value.padEnd(widths[i]) : value.padStart(widths[i])).join('  ');
+    console.log(`Effective quality floors: ${file} (mode: ${routing.mode})`);
+    console.log(render(header));
+    for (const row of rows) console.log(render(row));
+    const preferred = complexities.map(level => `${level}=${routing.complexity[level].preferredTier}`).join(' ');
+    const global = Object.entries(routing.minTierByCapability).map(([cap, tier]) => `${cap}=${tier}`);
+    console.log(`\nPreferred tiers: ${preferred}`);
+    console.log(`Top-level capability floors: ${global.length ? global.join(' ') : 'none (all standard)'}`);
+    if (overrides.size) console.log('* per-capability override for that complexity; it replaces the level floor, not the top-level floor.');
+  } catch (error) { console.error(`Cannot show floors: ${error.message}`); process.exit(2); }
   process.exit(0);
 }
 if (action !== 'init') { usage(); process.exit(2); }

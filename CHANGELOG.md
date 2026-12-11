@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.37 - 2026-12-11
+
+- Add `piw model-capabilities floors [path]` to print the enforced quality floor per capability and complexity, using the same resolver as routing and marking per-capability overrides.
+
 ## 0.5.36 - 2026-12-11
 
 - Allow `routing.complexity.<level>.minTierByCapability` so one capability can use a lower floor at a complexity level without weakening other capabilities or the top-level capability floor.

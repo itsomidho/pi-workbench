@@ -49,6 +49,7 @@ Angle brackets mark required values; square brackets mark optional arguments. Re
 | `piw model-capabilities init [path] [--force]` | Create a policy interactively and print the saved JSON. To replace a file, specify its path before `--force`. |
 | `piw model-capabilities list [path]` | Display saved models and stage allowlists. |
 | `piw model-capabilities validate [path]` | Check policy structure without contacting providers. |
+| `piw model-capabilities floors [path]` | Print the enforced quality floor per capability and complexity. |
 
 ### Provider adapters
 
@@ -146,7 +147,7 @@ curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/main/install
 Run the same command again to update a recognized archive installation. For a fresh install pinned to a specific release, use the tagged script:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/v0.5.36/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/v0.5.37/install.sh | bash
 ```
 
 Download the script separately if you want to inspect it before running. The daily installer refuses Git checkouts, symlinks, and unrelated directories.

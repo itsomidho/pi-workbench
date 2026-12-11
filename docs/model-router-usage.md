@@ -79,6 +79,7 @@ Manage the interactive policy with the complete command family:
 piw model-capabilities init [path]
 piw model-capabilities list [path]
 piw model-capabilities validate [path]
+piw model-capabilities floors [path]
 ```
 
 `init` creates the policy interactively and prints the exact JSON it saved under **Saved policy**. Leaving the economic-mode prompt blank keeps version 1; choosing `quality`, `balanced` or `economy` writes a version 2 policy with optional capability floors and quota groups. `list` displays configured models and stage allowlists, and `validate` checks the file. The default path is `$HOME/.config/pi-workbench/model-capabilities.json`; use `PI_MODEL_CAPABILITIES_FILE` or an explicit path to select another file. The initializer never contacts providers or reads credentials. It accepts vendor-neutral provider/model IDs such as `provider-a/model-id` or `provider-b/model-id` and writes exact per-stage allowlists.

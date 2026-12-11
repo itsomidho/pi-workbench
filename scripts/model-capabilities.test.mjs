@@ -116,6 +116,35 @@ test('interactive init keeps version 1 when economic routing is left blank', t =
   assert.equal(policy.routing, undefined);
 });
 
+test('floors prints the enforced matrix, marks overrides and refuses version 1', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-model-floors-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'policy.json');
+  const model = { capabilities: ['coding', 'qa', 'security'], tier: 'standard' };
+  fs.writeFileSync(file, JSON.stringify({ version: 2, models: { 'provider-a/model': model }, routing: {
+    complexity: {
+      complex: { minTier: 'strong', preferredTier: 'expert', minTierByCapability: { qa: 'standard' } },
+      moderate: { preferredTier: 'strong' },
+    },
+    minTierByCapability: { security: 'strong' },
+  } }));
+  const output = execFileSync(process.execPath, [cli, 'floors', file], { encoding: 'utf8' });
+  const line = name => output.split('\n').find(row => row.startsWith(name));
+  assert.match(output, /Effective quality floors: .*policy\.json \(mode: balanced\)/);
+  assert.match(line('qa'), /standard\s+standard\s+standard\*/);
+  assert.match(line('coding'), /standard\s+standard\s+strong/);
+  assert.match(line('security'), /strong\s+strong\s+strong/);
+  assert.match(output, /Preferred tiers: simple=standard moderate=strong complex=expert/);
+  assert.match(output, /Top-level capability floors: security=strong/);
+  assert.match(output, /per-capability override/);
+  assert.equal(fs.readFileSync(file, 'utf8').includes('"routing"'), true, 'inspection must not rewrite the policy');
+  fs.writeFileSync(file, JSON.stringify({ models: { 'provider-a/model': model } }));
+  assert.throws(() => execFileSync(process.execPath, [cli, 'floors', file], { encoding: 'utf8', stdio: 'pipe' }),
+    error => error.status === 2 && /Economic routing is not enabled/.test(error.stderr));
+  assert.throws(() => execFileSync(process.execPath, [cli, 'floors', path.join(dir, 'missing.json')], { encoding: 'utf8', stdio: 'pipe' }),
+    error => error.status === 2 && /Cannot show floors/.test(error.stderr));
+});
+
 test('CLI preserves economic policy settings and uses the same strict versioned contract', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-model-economic-cli-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

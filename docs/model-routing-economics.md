@@ -8,6 +8,7 @@ Economic routing is **opt-in**. A version 2 capability policy containing `routin
 | --- | --- |
 | `piw model-capabilities validate [path]` | Validate the shared versioned policy without contacting providers. |
 | `piw model-capabilities list [path]` | Display declarations and normalized economic settings. |
+| `piw model-capabilities floors [path]` | Print the enforced floor per capability and complexity, derived by the same resolver the router uses. |
 | `/router-role <role> [complexity]` | Set the next routed user request's capability profile. |
 | `/router-status` | Inspect historical response identity and last economic decision. |
 
@@ -140,7 +141,7 @@ piw model-capabilities list /path/to/policy.json
 PI_MODEL_CAPABILITIES_FILE=/path/to/policy.json PI_ROUTER_TRACE=1 piw
 ```
 
-`init` asks for an economic mode after the stage allowlists; leaving that blank keeps version 1. Choosing a mode prompts for unknown-data handling, optional per-capability tier floors (`security=expert`) and optional quota groups (`pool=provider-a/model-one+provider-a/model-two`). Invalid answers re-prompt, and the saved file is validated by the same strict parser the runtime uses. Runtime and CLI use the same parser. Unknown versions/fields, malformed enums and references are rejected, not silently stripped. Existing supported version-1/bare-map policies remain supported; remove previously ignored custom fields before upgrading. An empty restrictive policy is valid and denies all candidates.
+`floors` prints the effective matrix and marks per-capability overrides with `*`; it refuses version-1 policies because no economic floor applies there. `init` asks for an economic mode after the stage allowlists; leaving that blank keeps version 1. Choosing a mode prompts for unknown-data handling, optional per-capability tier floors (`security=expert`) and optional quota groups (`pool=provider-a/model-one+provider-a/model-two`). Invalid answers re-prompt, and the saved file is validated by the same strict parser the runtime uses. Runtime and CLI use the same parser. Unknown versions/fields, malformed enums and references are rejected, not silently stripped. Existing supported version-1/bare-map policies remain supported; remove previously ignored custom fields before upgrading. An empty restrictive policy is valid and denies all candidates.
 
 `router_status` and `/router-status` expose `lastEconomicDecision`: mode, selection reason, selected model, and the assessed capability-eligible candidates' floor/preferred tier, estimated cost, quota freshness and rejection reasons. This is a **session-local decision diagnostic**, not branch-local historical dispatch proof or a promise about the next request. It can describe an Advisor call. Legacy decisions clear it to null. `PI_ROUTER_TRACE=1` prints economic diagnostics without full catalog objects, snapshots, credentials or message contents. Actual response metadata remains the source of physical dispatch evidence.
 
