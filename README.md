@@ -224,6 +224,8 @@ piw model-capabilities validate [path]
 
 `init` creates the interactive policy, `list` displays configured models and stage allowlists, and `validate` checks the policy. The default path is `$HOME/.config/pi-workbench/model-capabilities.json`; `PI_MODEL_CAPABILITIES_FILE` or an explicit path can override it. See [docs/model-router-usage.md](docs/model-router-usage.md).
 
+Leaving the economic-mode prompt blank keeps capability-only routing. Choosing `quality`, `balanced` or `economy` writes a version-2 policy with role/capability and complexity tier floors, catalog-based cost comparison, and optional quota groups that trusted extensions feed with expiring snapshots. The cost figure is a comparison workload, not a hard budget, and no provider quota adapter is bundled. See [provider-neutral economic routing](docs/model-routing-economics.md).
+
 ## Provider adapters
 
 Adapters are independent Pi packages named `pi-<provider>`. They live outside the Workbench application by default:

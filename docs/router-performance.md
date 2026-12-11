@@ -4,8 +4,11 @@ The router loads and validates one capability policy snapshot per physical routi
 request, including retries and sticky continuations. Filtering and scoring reuse
 that snapshot. Advisor selection also gets one fresh snapshot per invocation.
 There is no cross-request cache: edits, missing files, and validation/read failures
-are evaluated again on the next request. Ranking, inline model metadata precedence,
-stage restrictions, overrides, and failed-candidate quarantine remain unchanged.
+are evaluated again on the next request. Stage restrictions, overrides, and
+failed-candidate quarantine are unchanged. Ranking is unchanged for capability-only
+policies; an opt-in version-2 `routing` policy adds quality floors and economic
+ordering, and reads tier declarations from the saved policy instead of inline
+adapter metadata. See [economic routing](model-routing-economics.md).
 
 ## Workbench commands
 
@@ -49,6 +52,13 @@ policy processing roughly quadratic when policy and eligible-candidate counts gr
 together. Reusing a snapshot removes that repeated work. Ranking still sorts the
 eligible candidates. These synthetic results do not predict end-to-end model
 latency, fallback provider availability, or cold-disk performance.
+
+These figures were measured on the v0.5.34 tree, before the shared versioned policy
+parser and the opt-in economic path were added in v0.5.35. Re-run the script for
+current numbers on your hardware; measured values are not a CI threshold, and a
+different CPU or cache state is not comparable. The policy-read guarantee itself
+(one validated snapshot per request, including retries and continuations) is
+tested at every version covered by the suite.
 
 Regression tests in `scripts/model-router.test.mjs` assert one policy read across
 user, continuation, retry, and Advisor paths; consistent within-request selection;
