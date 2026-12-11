@@ -115,6 +115,10 @@ The example below is for reference only; `init` saves your choices, not these pl
 
 When a stage allowlist exists, the router only considers those models. Otherwise, when candidates declare capabilities, it only considers models declaring the requested stage capability. The policy uses exact `provider/model` keys and is never fetched or modified by Workbench. Without it, the router still enforces Pi's reasoning/tools/vision/context metadata but cannot prove that a model is especially good at coding or planning.
 
+## Optional economic routing
+
+A version-2 policy containing `routing` opts into provider-neutral `quality`, `balanced` or `economy` selection, configurable role/capability and complexity tier floors, and explicit handling of unknown cost/quota data. No provider API adapter is bundled. See [architecture, policy examples, quota publisher contract and limitations](model-routing-economics.md). `/router-status` and `router_status` include the last session-local economic decision; this is not physical dispatch proof. Version 1, legacy bare maps and policies without `routing` retain capability-based selection. The shared CLI/runtime parser rejects unknown versions/fields rather than silently dropping settings.
+
 ## Session model scope
 
 `piw` forwards `--models` to Pi. This option limits the models available to the session; it does not edit the saved policy or set priority. Use a comma-separated list with exact provider/model IDs for predictable results. Pi also accepts fuzzy names and glob patterns.

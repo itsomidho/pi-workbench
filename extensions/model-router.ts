@@ -3,6 +3,12 @@ import type { ExtensionAPI, ExtensionContext, ModelRoute, ModelRouteRequest } fr
 import fs from "node:fs";
 import { routerRoleEvent } from "../scripts/router-role.mjs";
 import { runThinkAdvisor } from "../scripts/think-advisor.mjs";
+import { normalizeCapabilityPolicy } from "../scripts/model-routing-policy.mjs";
+import { assessEconomicCandidate, rankEconomicCandidates, economicDiagnostics } from "../scripts/model-routing-economics.mjs";
+import { createQuotaStore, routerQuotaEvent } from "../scripts/router-quota.mjs";
+
+const quotaStore = createQuotaStore();
+let lastEconomicDecision: any = null;
 
 type Complexity = "simple" | "moderate" | "complex";
 type Capability = "planning" | "coding" | "debugging" | "review" | "qa" | "testing" | "security";
@@ -14,9 +20,9 @@ type Requirements = {
   capability: Capability;
 };
 
-type RouterState = { provider: string; id: string; complexity?: Complexity; failedModels?: string[] };
+type RouterState = { provider: string; id: string; complexity?: Complexity; capability?: Capability; requirements?: Requirements; failedModels?: string[] };
 type RouterRequest = ModelRouteRequest<RouterState>;
-type CapabilityPolicy = { models: Record<string, any>; stages: Record<string, string[]>; allowUnlistedModels: boolean };
+type CapabilityPolicy = { version: number; defaults: { allowUnlistedModels: boolean }; models: Record<string, any>; stages: Record<string, string[]>; routing?: any };
 
 const ROUTER_PROVIDER = "router";
 const ROLE_ENV = "PI_ROUTER_ROLE";
@@ -62,7 +68,7 @@ function requirements(request: RouterRequest): Requirements {
   const prompt = request.messages.filter((message) => message.role === "user").at(-1);
   const text = typeof prompt?.content === "string" ? prompt.content.toLowerCase() : "";
   const inferred = /think|architect|debug|review|security|migration|complex/.test(text);
-  const complexity = request.state?.complexity ?? activeComplexity;
+  const complexity = request.reason === "user" ? activeComplexity : request.state?.complexity ?? activeComplexity;
   return { ...profile, reasoning: profile.reasoning || complexity === "complex" || inferred, contextWindowMin: complexity === "complex" ? Math.max(profile.contextWindowMin, 100_000) : profile.contextWindowMin };
 }
 
@@ -83,35 +89,21 @@ function satisfies(model: any, wanted: Requirements): boolean {
 function capabilityPolicy(): CapabilityPolicy {
   const file = workbenchPaths().modelCapabilities;
   try {
-    const policy = JSON.parse(fs.readFileSync(file, "utf8"));
-    const record = (value: any) => value !== null && typeof value === "object" && !Array.isArray(value);
-    if (!record(policy)) throw new Error();
-    const models = Object.hasOwn(policy, "models") ? policy.models : policy;
-    const stages = policy.stages ?? {};
-    if (!record(models) || !record(stages) || (Object.hasOwn(policy, "stages") && !record(policy.stages))) throw new Error();
-    if (Object.hasOwn(policy, "defaults") && (!record(policy.defaults) ||
-        (Object.hasOwn(policy.defaults, "allowUnlistedModels") && typeof policy.defaults.allowUnlistedModels !== "boolean"))) throw new Error();
-    const capabilities = new Set(Object.values(ROLE_REQUIREMENTS).map(value => value.capability));
-    for (const [key, value] of Object.entries(models) as [string, any][]) {
-      if (!/^[a-z][a-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*(?:\/[A-Za-z0-9][A-Za-z0-9._:-]*)*$/.test(key) || !record(value) ||
-          !Array.isArray(value.capabilities) || !value.capabilities.length || value.capabilities.some((cap: any) => !capabilities.has(cap)) ||
-          !["standard", "strong", "expert"].includes(value.tier) ||
-          (Object.hasOwn(value, "enabled") && typeof value.enabled !== "boolean")) throw new Error();
-    }
-    for (const [cap, list] of Object.entries(stages) as [string, any][]) {
-      if (!capabilities.has(cap as Capability) || !Array.isArray(list) || list.some((key: any) => typeof key !== "string" || !Object.hasOwn(models, key))) throw new Error();
-    }
-    return { models, stages, allowUnlistedModels: policy.defaults?.allowUnlistedModels === true };
+    return normalizeCapabilityPolicy(JSON.parse(fs.readFileSync(file, "utf8")));
   } catch (error: any) {
-    if (error?.code === "ENOENT") return { models: {}, stages: {}, allowUnlistedModels: true };
+    if (error?.code === "ENOENT") return normalizeCapabilityPolicy({ models: {}, defaults: { allowUnlistedModels: true } });
     // Do not include parse errors: they can quote sensitive file contents.
     throw new Error("Cannot read or validate model capability policy. Fix it before routing (piw model-capabilities validate).");
   }
 }
 function modelPolicy(model: any, snapshot: CapabilityPolicy): { capabilities?: string[]; tier?: string; enabled?: boolean } {
+  const saved = snapshot.models[`${model.provider}/${model.id}`];
+  // Economic policy quality floors must use user-approved declarations, not
+  // adapter-supplied self-ratings. Preserve legacy inline metadata otherwise.
+  if (snapshot.routing) return saved ?? {};
   const inline = model.workbenchRouting ?? model.routing;
   if (inline && typeof inline === "object") return inline;
-  return snapshot.models[`${model.provider}/${model.id}`] ?? {};
+  return saved ?? {};
 }
 function score(model: any, wanted: Requirements, snapshot: CapabilityPolicy): number {
   if (!satisfies(model, wanted)) return Number.NEGATIVE_INFINITY;
@@ -133,43 +125,48 @@ function available(ctx: ExtensionContext): any[] {
   return scoped.length ? scoped : (ctx.modelRegistry.getAvailable() as any[]);
 }
 
-function choose(ctx: ExtensionContext, wanted: Requirements, policy: CapabilityPolicy, excluded = new Set<string>(), preferred?: any): any {
+function choose(ctx: ExtensionContext, wanted: Requirements, policy: CapabilityPolicy, excluded = new Set<string>(), preferred?: any, complexity = activeComplexity): any {
+  lastEconomicDecision = null;
   const explicitProvider = process.env[PROVIDER_ENV];
   const explicitModel = process.env[MODEL_ENV];
   let candidates = available(ctx).filter((model) => model.provider !== ROUTER_PROVIDER && !excluded.has(`${model.provider}/${model.id}`));
-  if (!policy.allowUnlistedModels) candidates = candidates.filter((model) => Object.hasOwn(policy.models, `${model.provider}/${model.id}`));
+  if (!policy.defaults.allowUnlistedModels) candidates = candidates.filter((model) => Object.hasOwn(policy.models, `${model.provider}/${model.id}`));
   const allowlist = policy.stages[wanted.capability];
   if (allowlist?.length) candidates = candidates.filter((model) => allowlist.includes(`${model.provider}/${model.id}`));
   const declared = candidates.filter((model) => modelPolicy(model, policy).capabilities?.length);
   if (declared.length) candidates = candidates.filter((model) => modelPolicy(model, policy).enabled !== false && modelPolicy(model, policy).capabilities?.includes(wanted.capability));
+  candidates = candidates.filter((model) => satisfies(model, wanted));
+  let selectionReason = "ranked";
   if (explicitProvider || explicitModel) {
-    const selected = candidates.find((model) =>
+    candidates = candidates.filter((model) =>
       (!explicitProvider || model.provider === explicitProvider) &&
-      (!explicitModel || model.id === explicitModel || `${model.provider}/${model.id}` === explicitModel) &&
-      satisfies(model, wanted),
-    );
-    if (!selected) throw new Error(`Requested router override is unavailable: ${explicitProvider ?? "*"}/${explicitModel ?? "*"}`);
-    return selected;
-  }
-  if (preferred && preferred.provider !== ROUTER_PROVIDER) {
+      (!explicitModel || model.id === explicitModel || `${model.provider}/${model.id}` === explicitModel));
+    if (preferred && preferred.provider !== ROUTER_PROVIDER) candidates = candidates.filter(model => model.provider === preferred.provider && model.id === preferred.id);
+    if (!candidates.length) throw new Error(`Requested router override is unavailable or conflicts with the selected direct model: ${explicitProvider ?? "*"}/${explicitModel ?? "*"}`);
+    if (!policy.routing) return candidates[0];
+    selectionReason = "explicit-override";
+  } else if (preferred && preferred.provider !== ROUTER_PROVIDER) {
     const preferredId = `${preferred.provider}/${preferred.id}`;
-    const selected = candidates.find((model) => `${model.provider}/${model.id}` === preferredId);
-    if (!selected || !satisfies(selected, wanted)) {
-      throw new Error(`Selected direct model ${preferredId} does not satisfy think-advisor requirements; choose router/auto or provide a compatible scoped model.`);
-    }
-    return selected;
+    candidates = candidates.filter((model) => `${model.provider}/${model.id}` === preferredId);
+    if (!candidates.length) throw new Error(`Selected direct model ${preferredId} does not satisfy think-advisor requirements; choose router/auto or provide a compatible scoped model.`);
+    if (!policy.routing) return candidates[0];
+    selectionReason = "direct-advisor";
   }
-  const ranked = candidates
-    .map((model) => ({ model, score: score(model, wanted, policy) }))
-    .filter((entry) => Number.isFinite(entry.score))
-    .sort((a, b) => b.score - a.score);
-  const selected = ranked[0]?.model;
-  if (!selected) {
-    throw new Error(`No accessible model satisfies router requirements: ${JSON.stringify(wanted)}`);
+  let selected;
+  if (policy.routing) {
+    const now = Date.now();
+    const assessments = candidates.map(model => assessEconomicCandidate({ model, declaration: modelPolicy(model, policy), routing: policy.routing,
+      capability: wanted.capability, complexity, score: score(model, wanted, policy), readQuota: quotaStore.get, now }));
+    selected = rankEconomicCandidates(assessments, policy.routing.mode)[0]?.model;
+    lastEconomicDecision = economicDiagnostics(assessments, selected, policy.routing.mode, selected ? selectionReason : "no-eligible-model");
+    if (process.env[TRACE_ENV] === "1") console.error(`[router] ${JSON.stringify(lastEconomicDecision)}`);
+    if (!selected) throw new Error(`No accessible model satisfies router economic policy; inspect router_status for quality-floor, cost and quota reasons.`);
+  } else {
+    const ranked = candidates.map(model => ({ model, score: score(model, wanted, policy) })).filter(entry => Number.isFinite(entry.score)).sort((a, b) => b.score - a.score);
+    selected = ranked[0]?.model;
   }
-  if (process.env[TRACE_ENV] === "1") {
-    console.error(`[router] ${wanted.reasoning ? "reasoning" : "general"} -> ${selected.provider}/${selected.id}`);
-  }
+  if (!selected) throw new Error(`No accessible model satisfies router requirements: ${JSON.stringify(wanted)}`);
+  if (process.env[TRACE_ENV] === "1" && !policy.routing) console.error(`[router] ${wanted.reasoning ? "reasoning" : "general"} -> ${selected.provider}/${selected.id}`);
   return selected;
 }
 
@@ -177,18 +174,48 @@ function route(request: RouterRequest, ctx: ExtensionContext): ModelRoute<Router
   // One validated snapshot per request, including retries and sticky continuations.
   // Never cache across requests: policy edits and read failures must remain visible.
   const policy = capabilityPolicy();
+  lastEconomicDecision = null;
   const failed = request.failed?.model;
-  const complexity = request.state?.complexity ?? activeComplexity;
+  const complexity = request.reason === "user" ? activeComplexity : request.state?.complexity ?? activeComplexity;
+  const prior = request.reason !== "user" ? request.state?.requirements : undefined;
+  const validPrior = prior && typeof prior.reasoning === "boolean" && typeof prior.tools === "boolean" && typeof prior.vision === "boolean" &&
+    Number.isFinite(prior.contextWindowMin) && prior.contextWindowMin >= 64_000 &&
+    Object.values(ROLE_REQUIREMENTS).some(profile => profile.capability === prior.capability);
+  const wanted = validPrior ? prior : requirements(request);
+  const capability = wanted.capability;
   // Branch-local quarantine for this retry chain, not a global account blacklist.
   // Pi persists route state even when the selected request subsequently fails.
   const failedModels = new Set<string>(request.reason === "retry" && Array.isArray(request.state?.failedModels) ? request.state.failedModels : []);
   if (failed) failedModels.add(`${failed.provider}/${failed.id}`);
   const sticky = request.reason === "continuation" && !failed ? request.previous?.model : undefined;
-  const selected = sticky ?? choose(ctx, requirements(request), policy, failedModels);
+  if (sticky) {
+    const key = `${sticky.provider}/${sticky.id}`;
+    const declaration = modelPolicy(sticky, policy);
+    // Current scope, allowlist and approval apply to every sticky continuation,
+    // including legacy policies. A revoked model stops rather than switches.
+    const revoked: string[] = [];
+    if (!available(ctx).some(model => `${model.provider}/${model.id}` === key)) revoked.push("outside-current-scope");
+    if (declaration.enabled === false) revoked.push("disabled");
+    if (declaration.capabilities?.length && !declaration.capabilities.includes(capability)) revoked.push("capability-not-declared");
+    const allowlist = policy.stages[capability];
+    if (allowlist?.length && !allowlist.includes(key)) revoked.push("outside-stage-allowlist");
+    if (policy.routing) {
+      const assessment = assessEconomicCandidate({ model: sticky, declaration, routing: policy.routing, capability, complexity, score: 0, readQuota: quotaStore.get, now: Date.now() });
+      if (revoked.length) {
+        assessment.eligible = false;
+        assessment.reasons.push("sticky-no-longer-approved");
+      }
+      lastEconomicDecision = economicDiagnostics([assessment], assessment.eligible ? sticky : undefined, policy.routing.mode, assessment.eligible ? "sticky-continuation" : "sticky-policy-blocked");
+      if (!assessment.eligible) throw new Error(`Sticky continuation stopped by economic policy (${assessment.reasons.join(", ")}); no silent model switch.`);
+    } else if (revoked.length) {
+      throw new Error(`Sticky continuation stopped because ${key} is ${revoked.join(", ")}; a new user request is required instead of a silent model switch.`);
+    }
+  }
+  const selected = sticky ?? choose(ctx, wanted, policy, failedModels, undefined, complexity);
   return {
     model: selected,
     thinkingLevel: complexity === "complex" ? "high" : complexity === "simple" ? "low" : request.thinkingLevel ?? "medium",
-    state: { provider: selected.provider, id: selected.id, complexity, failedModels: [...failedModels] },
+    state: { provider: selected.provider, id: selected.id, complexity, capability, requirements: wanted, failedModels: [...failedModels] },
   };
 }
 
@@ -204,10 +231,13 @@ export function routerStatus(ctx: ExtensionContext) {
     selectedModel: selection, routingActive: selection === `${ROUTER_PROVIDER}/auto`,
     lastPhysicalResponseModel: message?.provider && message.model && message.provider !== ROUTER_PROVIDER ? `${message.provider}/${message.model}` : null,
     appliesTo: "next user request using router/auto; not the current tool continuation",
+    // Session-local decision diagnostic, not branch-local physical dispatch proof.
+    lastEconomicDecision,
   };
 }
 
 export default function (pi: ExtensionAPI) {
+  pi.events.on(routerQuotaEvent, request => quotaStore.receive(request));
   const toolResult = <T,>(details: T) => ({ content: [{ type: "text" as const, text: JSON.stringify(details, null, 2) }], details });
   // Plain JSON Schema is supported by Pi. Keep this extension free of runtime schema dependencies.
   pi.registerTool({
@@ -284,6 +314,7 @@ export default function (pi: ExtensionAPI) {
         `Role: ${role}; base requirements: ${JSON.stringify(profile)}; complexity: ${getRouterComplexity()}`,
         `Selected model: ${selection}; routing: ${routed ? "active for the next user request" : "inactive (select router/auto to apply this role)"}`,
         `Last physical response model: ${physical}`,
+        `Last economic decision (session-local, not dispatch proof): ${JSON.stringify(state.lastEconomicDecision)}`,
         "Role profiles select capabilities, not tool permissions or advisor isolation.",
       ].join("\n"), "info");
     },

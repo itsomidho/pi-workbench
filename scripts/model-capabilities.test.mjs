@@ -77,3 +77,23 @@ test('capability policy validation rejects unknown capabilities and stage models
   fs.writeFileSync(file, JSON.stringify({ version: 1, models: { 'anthropic/claude-test': { capabilities: ['unknown'], tier: 'strong' } } }));
   assert.throws(() => execFileSync(process.execPath, [cli, 'validate', file], { encoding: 'utf8', stdio: 'pipe' }), error => error.status === 2 && /Invalid capabilities/.test(error.stderr));
 });
+
+test('CLI preserves economic policy settings and uses the same strict versioned contract', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-model-economic-cli-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'policy.json');
+  const policy = { version: 2, models: { 'provider-a/model': { capabilities: ['coding'], tier: 'standard' } }, routing: { mode: 'economy', unknownQuota: 'deny', quotaGroups: { account: { models: ['provider-a/model'] } } } };
+  fs.writeFileSync(file, JSON.stringify(policy));
+  const before = fs.readFileSync(file, 'utf8');
+  assert.match(execFileSync(process.execPath, [cli, 'validate', file], { encoding: 'utf8' }), /Valid capability policy/);
+  const listed = execFileSync(process.execPath, [cli, 'list', file], { encoding: 'utf8' });
+  const routing = JSON.parse(listed.split('routing: ')[1]);
+  assert.equal(routing.mode, 'economy');
+  assert.equal(routing.unknownQuota, 'deny');
+  assert.deepEqual(routing.quotaGroups, policy.routing.quotaGroups);
+  assert.equal(fs.readFileSync(file, 'utf8'), before, 'inspection must not rewrite user policy');
+  for (const invalid of [{ ...policy, version: 1 }, { ...policy, version: 3 }, { ...policy, routing: { ...policy.routing, unknownField: true } }, { ...policy, defaults: { allowUnlistedModels: 'yes' } }]) {
+    fs.writeFileSync(file, JSON.stringify(invalid));
+    assert.throws(() => execFileSync(process.execPath, [cli, 'validate', file], { encoding: 'utf8', stdio: 'pipe' }), error => error.status === 2);
+  }
+});

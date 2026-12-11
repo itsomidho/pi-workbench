@@ -24,7 +24,7 @@ An existing unreadable or malformed model capability policy stops routing, inclu
 - Roles specify a work capability (`planning`, `coding`, `debugging`, `review`, `qa`, `testing`, or `security`) plus reasoning, tool-protocol support, vision, and minimum context-window requirements. Task complexity (`simple`, `moderate`, or `complex`) adjusts reasoning/context requirements and selected thinking level.
 - Explicit `PI_ROUTER_PROVIDER` / `PI_ROUTER_MODEL` choices narrow selection but do not bypass capability checks. An unavailable or unsuitable override fails explicitly.
 - Candidates exclude the virtual router itself and every physical model already failed in the current retry chain. Branch-local router state prevents A→B→A cycling; a new user request resets that quarantine. Exhaustion fails explicitly rather than silently reusing a failed candidate. Compatible candidates are scored using required reasoning/vision/tool support and available context/output-window metadata. Metadata is supplied by Pi/providers/adapters, not an independent capability benchmark.
-- Tool continuations retain the previous physical model unless retrying a failure. A role change applies on the next user request using `router/auto`; it does not reroute an already-running request or a directly selected physical model.
+- Tool continuations retain the previous physical model unless retrying a failure, and keep the capability/complexity requirements of the turn that started them. If current scope, stage allowlist, saved policy, capability declaration or the model's enabled flag no longer permits that model, the continuation stops with the reason instead of switching models mid-turn; start a new user request to reroute. A role change applies on the next user request using `router/auto`; it does not reroute an already-running request or a directly selected physical model.
 - If a model capability policy is supplied through `PI_MODEL_CAPABILITIES_FILE`, declared candidates are restricted to the requested work capability and scored by declared tier (`standard`, `strong`, or `expert`). Without that policy, routing remains conservative metadata-based selection and does not claim benchmarked coding/planning quality. If no candidate satisfies the implemented checks, stop with an explanation. Do not silently switch to an inherited model while claiming the requested router analysis ran.
 
 Catalog visibility and credentials do not guarantee that an account/guardrail policy permits a model. Automatic selection only falls back when Pi schedules a retry; non-retryable failures are not automatically retried by Workbench. Retry counts and delays remain Pi's responsibility. Use approved scoped models (`piw --models 'provider/model-one,provider/model-two'`) when the catalog includes inaccessible candidates. A pinned failed model fails explicitly; Workbench never overrides account guardrails to obtain a response.
@@ -36,7 +36,7 @@ The model-router extension also registers these tools in the current session:
 | Tool | Purpose |
 | --- | --- |
 | `router_set_role({ role, complexity? })` | Update the registered router role and return status. |
-| `router_status({})` | Return role, complexity, selection, routing-active flag, and historical physical response identity (null when unknown). |
+| `router_status({})` | Return role, complexity, selection, routing-active flag, historical physical response identity (null when unknown), and session-local economic decision diagnostics. |
 | `think_advisor({ brief })` | Run one separate tool-less analysis using the think-advisor capability profile. |
 
 Role changes take effect on the **next user request** using `router/auto`, not a tool continuation already in progress. A directly selected physical model remains direct. Status is not proof of next-dispatch identity.
@@ -55,6 +55,6 @@ The registered router owns its effective role. Cross-extension callers use `requ
 
 ## Limits
 
-The current implementation has no configurable maxCost policy file, measured quality-tier ranking, automatic cost/latency optimization, or generic vendor-independent reasoning-effort budget. Do not advertise those as implemented behavior. Additional policy controls need separate design and tests.
+Optional [provider-neutral economic routing](model-routing-economics.md) adds version-2 quality floors, deterministic cost comparison and a trusted-extension quota snapshot interface. It has no bundled live quota integrations, hard maxCost enforcement, measured quality/latency ranking, subscription-consumption forecasting or generic reasoning-effort budget. Without `routing` opt-in the existing selection behavior remains in effect.
 
 Role profiles do not enforce tool permissions, create separate agents, or establish read-only execution. Advisor delegation requires an actual verified boundary; the bundled `think_advisor` tool supplies the single-request tool-less boundary described above. See the Think protocol for coordinator-only fallback disclosure.

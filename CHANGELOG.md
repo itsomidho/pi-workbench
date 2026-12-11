@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add opt-in, provider-neutral economic routing: version-2 policy modes (`quality`, `balanced`, `economy`), role/capability and complexity quality floors, and catalog-based cost comparison.
+- Separate estimated USD cost from native quota membership. Trusted extensions publish bounded, expiring quota snapshots over an acknowledged event bridge; shared groups span models and providers. No live provider integration is bundled.
+- Validate routing policy through one strict, versioned CLI/runtime parser, and expose the last economic decision through `router_status` and `/router-status`.
+- Freeze turn requirements across continuations and retries, and stop rather than silently switch models when a sticky selection is no longer approved.
+- Reject previously ignored unknown policy versions and fields instead of silently dropping them; unsupported version-1 settings must be removed before upgrade.
+
 ## 0.5.34 - 2026-12-07
 
 - Reuse one validated router policy snapshot per request and Advisor invocation, preserving fresh validation on retries and continuations without a cross-request cache.

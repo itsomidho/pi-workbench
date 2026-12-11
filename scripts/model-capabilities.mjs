@@ -1,40 +1,12 @@
 #!/usr/bin/env node
 import { workbenchPaths } from "./workbench-paths.mjs";
+import { capabilities, tiers, modelKey, normalizeCapabilityPolicy as normalize } from './model-routing-policy.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 
-const capabilities = ['planning', 'coding', 'debugging', 'review', 'qa', 'testing', 'security'];
-const tiers = ['standard', 'strong', 'expert'];
 const defaultFile = () => workbenchPaths().modelCapabilities;
-// The first slash separates provider from model; model IDs may contain more slashes.
-const modelKey = value => /^[a-z][a-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*(?:\/[A-Za-z0-9][A-Za-z0-9._:-]*)*$/.test(value);
-
-function emptyStages() {
-  return Object.fromEntries(capabilities.map(capability => [capability, []]));
-}
-function normalize(raw) {
-  const models = raw?.models ?? raw;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof models !== 'object' || Array.isArray(models)) throw new Error('Capability policy must be an object with a models object.');
-  const normalized = { version: 1, defaults: { allowUnlistedModels: raw.defaults?.allowUnlistedModels === true }, models: {}, stages: emptyStages() };
-  for (const [key, value] of Object.entries(models)) {
-    if (!modelKey(key) || !value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Invalid model policy: ${key}`);
-    const caps = value.capabilities;
-    if (!Array.isArray(caps) || !caps.length || caps.some(capability => !capabilities.includes(capability))) throw new Error(`Invalid capabilities for ${key}`);
-    if (!tiers.includes(value.tier)) throw new Error(`Invalid tier for ${key}`);
-    normalized.models[key] = { enabled: value.enabled !== false, capabilities: [...new Set(caps)], tier: value.tier };
-  }
-  if (!Object.keys(normalized.models).length) throw new Error('Add at least one approved model.');
-  for (const capability of capabilities) {
-    const list = raw.stages?.[capability];
-    if (list !== undefined) {
-      if (!Array.isArray(list) || list.some(model => !modelKey(model) || !normalized.models[model])) throw new Error(`Invalid ${capability} stage allowlist.`);
-      normalized.stages[capability] = [...new Set(list)];
-    }
-  }
-  return normalized;
-}
 
 function readPolicy(file) {
   return normalize(JSON.parse(fs.readFileSync(file, 'utf8')));
@@ -61,6 +33,7 @@ if (action === 'list') {
     const policy = readPolicy(file);
     for (const [model, value] of Object.entries(policy.models)) console.log(`${value.enabled ? 'enabled' : 'disabled'} ${model}: ${value.capabilities.join(', ')} (${value.tier})`);
     for (const [stage, models] of Object.entries(policy.stages)) console.log(`${stage}: ${models.join(', ')}`);
+    if (policy.routing) console.log(`routing: ${JSON.stringify(policy.routing)}`);
   } catch (error) { console.error(`Cannot read capability policy: ${error.message}`); process.exit(2); }
   process.exit(0);
 }
@@ -92,6 +65,7 @@ try {
     const value = (await ask(`Approved models for ${capability} (comma-separated, blank = all matching models): `)).trim();
     if (value) stages[capability] = value.split(',').map(model => model.trim()).filter(Boolean);
   }
+  if (!Object.keys(models).length) throw new Error('Add at least one approved model.');
   const policy = normalize({ version: 1, defaults: { allowUnlistedModels: false }, models, stages });
   const contents = `${JSON.stringify(policy, null, 2)}\n`;
   writePolicy(file, contents);

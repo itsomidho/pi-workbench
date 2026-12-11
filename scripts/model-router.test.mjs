@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import { requestRouterRole } from './router-role.mjs';
+import { publishRouterQuota } from './router-quota.mjs';
 
 let instance = 0;
 async function harness(t, initialRole) {
@@ -399,4 +400,199 @@ test('Advisor respects capability policy and prevents overlapping requests', asy
   finish({ provider: 'test', model: 'reasoning', stopReason: 'stop', content: [{ type: 'text', text: 'Done' }] });
   await pending;
   assert.equal(h.getRouterRole(), 'developer');
+});
+
+function economicSetup(h, routing = {}) {
+  const models = ['standard', 'strong', 'expert'].map((tier, i) => ({
+    ...h.reasoning, provider: i === 2 ? 'other' : 'test', id: tier,
+    cost: { input: i + 1, output: i + 1, cacheRead: 0 },
+    workbenchRouting: { capabilities: ['security'], tier: 'expert' }, // must not override saved quality
+  }));
+  const policy = { version: 2, models: Object.fromEntries(models.map((m, i) => [`${m.provider}/${m.id}`, { capabilities: ['coding', 'planning', 'security'], tier: ['standard', 'strong', 'expert'][i] }])), routing };
+  h.ctx.modelRegistry.getAvailable = () => models;
+  const save = () => fs.writeFileSync(process.env.PI_MODEL_CAPABILITIES_FILE, JSON.stringify(policy));
+  save();
+  return { models, policy, save };
+}
+const quotaReading = (used = 0) => ({ observedAt: Date.now() - 10, expiresAt: Date.now() + 60_000, meters: [{ id: 'window', used, limit: 100, unit: 'credits' }] });
+
+test('economic policy is opt-in; modes and role/complexity floors use user declarations', async t => {
+  const h = await harness(t, 'developer');
+  const { models, policy, save } = economicSetup(h, { mode: 'economy', minTierByCapability: { security: 'expert' } });
+  assert.equal((await h.route()).model.id, 'standard');
+  policy.routing.mode = 'balanced'; save();
+  assert.equal((await h.route()).model.id, 'strong');
+  policy.routing.mode = 'quality'; save();
+  assert.equal((await h.route()).model.id, 'expert');
+  policy.routing.mode = 'economy'; save();
+  h.setRouterRole('security-auditor', 'simple');
+  assert.equal((await h.route()).model.id, 'expert', 'cheap security model cannot bypass floor');
+  h.setRouterRole('developer', 'complex');
+  policy.routing.complexity = { complex: { minTier: 'strong' } }; save();
+  assert.equal((await h.route()).model.id, 'strong');
+  delete policy.routing; save();
+  // Legacy inline metadata remains authoritative, hence none declare coding.
+  await assert.rejects(h.route(), /No accessible model/);
+  h.ctx.modelRegistry.getAvailable = () => models.map(({ workbenchRouting, ...model }) => model);
+  assert.equal((await h.route()).model.id, 'expert');
+  assert.equal(h.routerStatus(h.ctx).lastEconomicDecision, null);
+});
+
+test('economic routing respects scope, stage allowlists, disabled models and explicit pins', async t => {
+  const h = await harness(t, 'developer');
+  const { models, policy, save } = economicSetup(h, { mode: 'economy' });
+  h.ctx.scopedModels = [{ model: models[1] }, { model: models[2] }];
+  assert.equal((await h.route()).model.id, 'strong');
+  policy.stages = { coding: ['other/expert'] }; save();
+  assert.equal((await h.route()).model.id, 'expert');
+  process.env.PI_ROUTER_MODEL = 'test/standard';
+  await assert.rejects(h.route(), /override is unavailable/);
+  delete process.env.PI_ROUTER_MODEL;
+  delete policy.stages; delete h.ctx.scopedModels;
+  policy.models['test/standard'].enabled = false; save();
+  assert.equal((await h.route()).model.id, 'strong');
+  policy.routing.complexity = { moderate: { minTier: 'expert' } }; save();
+  process.env.PI_ROUTER_MODEL = 'test/strong';
+  await assert.rejects(h.route(), /economic policy/);
+  assert.deepEqual(h.routerStatus(h.ctx).lastEconomicDecision.candidates[0].reasons, ['below-quality-floor']);
+});
+
+test('economic selection preserves mandatory reasoning, vision, tools and context checks', async t => {
+  const h = await harness(t, 'think');
+  const { models, policy, save } = economicSetup(h, { mode: 'economy' });
+  for (const invalid of [{ reasoning: false }, { contextWindow: 1 }, { api: 'unknown' }]) {
+    h.ctx.modelRegistry.getAvailable = () => [{ ...models[0], ...invalid }, models[2]];
+    assert.equal((await h.route()).model.id, 'expert');
+  }
+  h.setRouterRole('qa');
+  for (const value of Object.values(policy.models)) value.capabilities.push('qa');
+  save();
+  h.ctx.modelRegistry.getAvailable = () => [models[0], { ...models[2], input: ['image', 'text'] }];
+  assert.equal((await h.route()).model.id, 'expert');
+});
+
+test('quota groups span models and providers; exhausted shared allowance cannot be evaded', async t => {
+  const h = await harness(t, 'developer');
+  const { policy, save } = economicSetup(h, { mode: 'economy', unknownQuota: 'deny', quotaGroups: { shared: { models: ['test/standard', 'test/strong'] }, independent: { models: ['other/expert'] } } });
+  await assert.rejects(h.route(), /economic policy/);
+  publishRouterQuota({ events: h.events }, 'shared', quotaReading(100));
+  publishRouterQuota({ events: h.events }, 'independent', quotaReading(1));
+  assert.equal((await h.route()).model.provider, 'other');
+  publishRouterQuota({ events: h.events }, 'independent', quotaReading(100));
+  await assert.rejects(h.route(), /economic policy/);
+  policy.routing.quotaGroups.shared.models.push('other/expert'); save();
+  publishRouterQuota({ events: h.events }, 'independent', quotaReading(1));
+  await assert.rejects(h.route(), /economic policy/, 'all applicable groups must be eligible');
+  policy.routing.unknownQuota = 'allow'; save();
+  publishRouterQuota({ events: h.events }, 'shared', null);
+  publishRouterQuota({ events: h.events }, 'shared', { ...quotaReading(), observedAt: 0, expiresAt: 1 });
+  assert.equal((await h.route()).model.id, 'standard');
+  const decision = h.routerStatus(h.ctx).lastEconomicDecision;
+  assert.equal(decision.candidates[0].quota.groups[0].reason, 'stale');
+  assert.match((await h.status()).text, /Last economic decision/);
+});
+
+test('sticky economics retain turn capability/complexity, but stop rather than switch on exhaustion', async t => {
+  const h = await harness(t, 'developer');
+  const { policy, save } = economicSetup(h, { mode: 'balanced', unknownQuota: 'deny', quotaGroups: { account: { models: ['test/standard', 'test/strong', 'other/expert'] } } });
+  publishRouterQuota({ events: h.events }, 'account', quotaReading());
+  const first = await h.route();
+  assert.equal(first.model.id, 'strong');
+  h.setRouterRole('security-auditor', 'complex');
+  policy.routing.minTierByCapability = { security: 'expert' }; save();
+  const next = { reason: 'continuation', previous: { model: first.model }, state: first.state };
+  assert.equal((await h.route(next)).model.id, 'strong');
+  assert.equal(h.routerStatus(h.ctx).lastEconomicDecision.reason, 'sticky-continuation');
+  assert.equal((await h.route({ state: first.state })).model.id, 'expert', 'new user applies updated role and complexity');
+  publishRouterQuota({ events: h.events }, 'account', quotaReading(100));
+  await assert.rejects(h.route(next), /Sticky continuation stopped/);
+  assert.equal(h.routerStatus(h.ctx).lastEconomicDecision.selectedModel, null);
+});
+
+test('unknown-cost policy and retry quarantine remain effective in economic mode', async t => {
+  const h = await harness(t, 'developer');
+  const { models, policy, save } = economicSetup(h, { mode: 'economy', unknownCost: 'deny' });
+  delete models[0].cost;
+  assert.equal((await h.route()).model.id, 'strong');
+  const first = await h.route();
+  const second = await h.route({ reason: 'retry', failed: { model: first.model }, state: first.state });
+  assert.equal(second.model.id, 'expert');
+  await assert.rejects(h.route({ reason: 'retry', failed: { model: second.model }, state: second.state }), /economic policy/);
+  assert.equal((await h.route()).model.id, 'strong');
+  policy.routing.unknownCost = 'allow'; save();
+  assert.equal((await h.route()).model.id, 'strong', 'unknown is not cheaper than a known positive price');
+});
+
+test('legacy sticky continuations stop when scope, approval or allowlist is revoked', async t => {
+  const h = await harness(t, 'developer');
+  const file = process.env.PI_MODEL_CAPABILITIES_FILE;
+  fs.writeFileSync(file, JSON.stringify({
+    models: { 'test/general': { capabilities: ['coding'], tier: 'standard' }, 'test/reasoning': { capabilities: ['coding'], tier: 'standard' } },
+    stages: { coding: ['test/general', 'test/reasoning'] },
+  }));
+  const first = await h.route();
+  assert.equal(first.model.id, 'general');
+  const continuation = { reason: 'continuation', previous: { model: first.model }, state: first.state };
+  assert.equal((await h.route(continuation)).model.id, 'general', 'unchanged approval keeps model affinity');
+  const policy = JSON.parse(fs.readFileSync(file, 'utf8'));
+  policy.stages.coding = ['test/reasoning'];
+  fs.writeFileSync(file, JSON.stringify(policy));
+  await assert.rejects(h.route(continuation), /outside-stage-allowlist/);
+  policy.stages.coding = ['test/general', 'test/reasoning'];
+  policy.models['test/general'].enabled = false;
+  fs.writeFileSync(file, JSON.stringify(policy));
+  await assert.rejects(h.route(continuation), /disabled/);
+  fs.writeFileSync(file, JSON.stringify({ models: {}, defaults: { allowUnlistedModels: true } }));
+  assert.equal((await h.route(continuation)).model.id, 'general', 'undeclared permissive policy keeps model affinity');
+  h.ctx.scopedModels = [{ model: h.reasoning }];
+  await assert.rejects(h.route(continuation), /outside-current-scope/);
+  h.ctx.scopedModels = [{ model: h.general }, { model: h.reasoning }];
+  assert.equal((await h.route(continuation)).model.id, 'general');
+  fs.writeFileSync(file, JSON.stringify({ models: { 'test/general': { capabilities: ['security'], tier: 'standard' }, 'test/reasoning': { capabilities: ['coding'], tier: 'standard' } }, defaults: { allowUnlistedModels: true } }));
+  await assert.rejects(h.route(continuation), /capability-not-declared/);
+  const securityState = { ...first.state, capability: 'security', requirements: { reasoning: false, tools: true, vision: false, contextWindowMin: 64_000, capability: 'security' } };
+  assert.equal((await h.route({ ...continuation, state: securityState })).model.id, 'general', 'frozen turn capability still permits the model');
+});
+
+test('turn requirements remain frozen on retry after the session role changes', async t => {
+  const h = await harness(t, 'developer');
+  const { models, policy, save } = economicSetup(h, { mode: 'economy' });
+  policy.stages = { coding: ['test/standard', 'test/strong'], security: ['other/expert'] }; save();
+  const first = await h.route();
+  assert.equal(first.model.id, 'standard');
+  h.setRouterRole('security-auditor', 'complex');
+  const retry = await h.route({ reason: 'retry', failed: { model: first.model }, state: first.state });
+  assert.equal(retry.model.id, 'strong');
+  assert.equal(retry.state.requirements.capability, 'coding');
+  assert.equal(retry.state.complexity, 'moderate');
+  assert.equal((await h.route({ state: retry.state })).model.id, 'expert');
+});
+
+test('direct Advisor model cannot be silently replaced by an environment override', async t => {
+  const h = await harness(t, 'developer');
+  const { models } = economicSetup(h, { mode: 'economy' });
+  h.ctx.model = models[1];
+  let calls = 0;
+  h.ctx.modelRegistry.streamSimple = () => { calls++; };
+  process.env.PI_ROUTER_MODEL = 'expert';
+  await assert.rejects(h.tools.get('think_advisor').execute('a', { brief: 'Review' }, undefined, undefined, h.ctx), /conflicts with the selected direct model/);
+  assert.equal(calls, 0);
+});
+
+test('Advisor obeys economic policy without silently replacing a direct physical model', async t => {
+  const h = await harness(t, 'developer');
+  const { models, policy, save } = economicSetup(h, { mode: 'economy', minTierByCapability: { planning: 'strong' } });
+  let calls = 0;
+  h.ctx.modelRegistry.streamSimple = model => {
+    calls++;
+    return { result: async () => ({ provider: model.provider, model: model.id, stopReason: 'stop', content: [{ type: 'text', text: 'Advice' }] }) };
+  };
+  const advisor = h.tools.get('think_advisor');
+  h.ctx.model = models[0];
+  await assert.rejects(advisor.execute('a', { brief: 'Review' }, undefined, undefined, h.ctx), /economic policy/);
+  assert.equal(calls, 0);
+  h.ctx.model = { provider: 'router', id: 'auto' };
+  assert.equal((await advisor.execute('a', { brief: 'Review' }, undefined, undefined, h.ctx)).details.selectedModel, 'test/strong');
+  policy.routing.mode = 'typo'; save();
+  await assert.rejects(h.route({ reason: 'continuation', previous: { model: models[1] } }), /Cannot read or validate/);
 });
