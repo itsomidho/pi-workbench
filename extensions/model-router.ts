@@ -86,14 +86,24 @@ function satisfies(model: any, wanted: Requirements): boolean {
   if (wanted.vision && !model.input?.includes("image")) return false;
   return true;
 }
+// Parser messages are structural (field, capability and provider/model names),
+// so they are safe to surface. Raw file contents and JSON source snippets are not.
+function policyErrorDetail(error: unknown): string {
+  if (!(error instanceof SyntaxError)) return "";
+  return ": the file is not valid JSON";
+}
 function capabilityPolicy(): CapabilityPolicy {
   const file = workbenchPaths().modelCapabilities;
   try {
     return normalizeCapabilityPolicy(JSON.parse(fs.readFileSync(file, "utf8")));
   } catch (error: any) {
     if (error?.code === "ENOENT") return normalizeCapabilityPolicy({ models: {}, defaults: { allowUnlistedModels: true } });
-    // Do not include parse errors: they can quote sensitive file contents.
-    throw new Error("Cannot read or validate model capability policy. Fix it before routing (piw model-capabilities validate).");
+    let detail = policyErrorDetail(error);
+    if (!detail && error instanceof Error && /^(Invalid|Unsupported|Cached input|Economic routing)\b/.test(error.message)) {
+      const text = error.message.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().replace(/\.$/, "").slice(0, 160);
+      detail = `: ${text}`;
+    }
+    throw new Error(`Cannot read or validate model capability policy${detail}. Fix it (piw model-capabilities validate) and reload Workbench after updating it.`);
   }
 }
 function modelPolicy(model: any, snapshot: CapabilityPolicy): { capabilities?: string[]; tier?: string; enabled?: boolean } {

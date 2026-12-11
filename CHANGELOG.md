@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.39 - 2026-12-12
+
+- Name the structural cause in model-capability policy errors (field, capability or provider/model) without echoing file contents, and point to `piw model-capabilities validate` plus a Workbench reload instead of a generic failure.
+
 ## 0.5.38 - 2026-12-11
 
 - Document how to treat intermittent organization or trial providers: keep mandatory floors satisfiable by stable providers and let opportunistic models win through tier preference instead of gating a capability.

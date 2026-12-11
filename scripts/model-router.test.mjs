@@ -523,6 +523,15 @@ test('unknown-cost policy and retry quarantine remain effective in economic mode
   assert.equal((await h.route()).model.id, 'strong', 'unknown is not cheaper than a known positive price');
 });
 
+test('policy errors name the structural cause, the fix, and never echo file contents', async t => {
+  const h = await harness(t, 'developer');
+  const file = process.env.PI_MODEL_CAPABILITIES_FILE;
+  fs.writeFileSync(file, JSON.stringify({ version: 2, models: { 'test/general': { capabilities: ['coding'], tier: 'standard' } }, routing: { complexity: { complex: { minTierByCapability: { unknown: 'standard' } } } } }));
+  await assert.rejects(h.route(), /Cannot read or validate model capability policy: Invalid complexity capability floor fields\. Fix it \(piw model-capabilities validate\) and reload Workbench/);
+  fs.writeFileSync(file, '{"models":{"test/general":{"capabilities":["coding"],"tier":"TOPSECRET"}');
+  await assert.rejects(h.route(), error => /not valid JSON/.test(error.message) && !error.message.includes('TOPSECRET') && !error.message.includes('"tier"'));
+});
+
 test('legacy sticky continuations stop when scope, approval or allowlist is revoked', async t => {
   const h = await harness(t, 'developer');
   const file = process.env.PI_MODEL_CAPABILITIES_FILE;
