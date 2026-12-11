@@ -112,7 +112,7 @@
 
 ## 0.5.18 - 2026-11-20
 
-- Remove the provider-specific Tabdl guide and generalize public adapter and troubleshooting documentation to vendor-neutral provider placeholders.
+- Remove a provider-specific adapter guide and generalize public adapter and troubleshooting documentation to vendor-neutral provider placeholders.
 
 ## 0.5.17 - 2026-11-20
 
@@ -194,7 +194,7 @@
 
 ## 0.5.6 - Unreleased
 
-- Keep the public adapter configuration namespace provider-specific, such as `TABDL_*`.
+- Keep the public adapter configuration namespace provider-specific, such as `PROVIDER_*`.
 - Prompt for an optional CA certificate path and apply it to adapter health and Pi runs.
 
 ## 0.5.5 - Unreleased
