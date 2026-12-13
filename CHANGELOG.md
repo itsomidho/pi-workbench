@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.40 - 2026-12-13
+
+- Fix the consumer lifecycle fixture to execute Pi's shell launcher directly during installer and update integration tests.
+
 ## 0.5.39 - 2026-12-12
 
 - Name the structural cause in model-capability policy errors (field, capability or provider/model) without echoing file contents, and point to `piw model-capabilities validate` plus a Workbench reload instead of a generic failure.

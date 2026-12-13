@@ -39,7 +39,7 @@ if(process.env.PI_TEST_FAIL_PI==='1' && process.argv[2]==='install') {
  fs.writeFileSync(path.join(dir,'settings.json'),JSON.stringify({packages:[],fixtureMarker:'partially-mutated'}));
  process.exit(42);
 }
-const p=spawnSync(process.execPath,[${JSON.stringify(realPi)},...process.argv.slice(2)],{stdio:'inherit'}); process.exit(p.status??1);`);
+const p=spawnSync(${JSON.stringify(realPi)},process.argv.slice(2),{stdio:'inherit'}); process.exit(p.status??1);`);
   wrapper('npm', `import {spawnSync} from 'node:child_process';
 const args=process.argv.slice(2);
 if(process.env.PI_TEST_FAIL_ROLLBACK==='1' && args[0]==='install' && args.some(a=>a.endsWith('pi-workbench-${initialVersion}.tgz'))) process.exit(44);
