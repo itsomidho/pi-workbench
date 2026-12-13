@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.41 - 2026-12-13
+
+- Add complete Figma workflow modes and automatic Think routing for Figma design, editing, synchronization, and UI implementation tasks.
+
 ## 0.5.40 - 2026-12-13
 
 - Fix the consumer lifecycle fixture to execute Pi's shell launcher directly during installer and update integration tests.

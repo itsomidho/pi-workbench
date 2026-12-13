@@ -121,6 +121,7 @@ The assistant can also call `router_set_role`, `router_status`, and `think_advis
 | Area | Commands |
 | --- | --- |
 | Think | `/skill:think`, `/skill:think-advisor` |
+| UI/UX | `/skill:figma-ui-development` |
 | Django | `/skill:django-guide`, `/skill:django-development` |
 | Laravel | `/skill:laravel-guide`, `/skill:laravel-development` |
 | Next.js | `/skill:nextjs-guide`, `/skill:nextjs-development` |
@@ -147,7 +148,7 @@ curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/main/install
 Run the same command again to update a recognized archive installation. For a fresh install pinned to a specific release, use the tagged script:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/v0.5.40/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/itsomidho/pi-workbench/v0.5.41/install.sh | bash
 ```
 
 Download the script separately if you want to inspect it before running. The daily installer refuses Git checkouts, symlinks, and unrelated directories.
@@ -268,7 +269,7 @@ piw domain check
 piw domain detect /path/to/project
 ```
 
-See [docs/domains.md](docs/domains.md) for the manifest contract, adding packs, routing, skill names, and execution limitations. WordPress, Laravel, Django, Next.js, and Nuxt development packs ship with this build. Other stacks require their own packs or an approved main-session fallback.
+See [docs/domains.md](docs/domains.md) for the manifest contract, adding packs, routing, skill names, and execution limitations. The shared `figma-ui-development` skill supports Figma inspection, Figma-to-code, requirements-to-Figma, Figma editing, design systems/tokens, assets, prototype/motion, Code Connect/synchronization, and visual QA across frameworks. `/think` routes Figma intents to this skill; authoring mutations require a separate explicit approval. WordPress, Laravel, Django, Next.js, and Nuxt development packs ship with this build. Other stacks require their own packs or an approved main-session fallback.
 
 ## Tasks and managed workflows
 

@@ -35,7 +35,7 @@
 | `/task-report <task-id> <NN-step> <summary>` | Create a numbered local report. |
 | `/reload` | Reload Pi resources and extensions. |
 
-Bundled skill commands use `/skill:think`, `/skill:think-advisor`, `/skill:merge-request-review`, and `/skill:<domain>-guide` or `/skill:<domain>-development` for `wordpress`, `laravel`, `django`, `nextjs`, and `nuxt`. Skills provide instructions, not a permission grant. Review or posting operations still require explicit authorization.
+Bundled skill commands use `/skill:think`, `/skill:think-advisor`, `/skill:figma-ui-development`, `/skill:merge-request-review`, and `/skill:<domain>-guide` or `/skill:<domain>-development` for `wordpress`, `laravel`, `django`, `nextjs`, and `nuxt`. Skills provide instructions, not a permission grant. Review or posting operations still require explicit authorization.
 
 `<task-id>` means `domain/project/YYYY-MM-DD-slug`. Manual stage names: `plan`, `implement`, `review`, `fix`, `qa`, `test`, `audit`, `finish`. Lifecycle statuses are `planning`, `awaiting-approval`, `implementing`, `reviewing`, `fixing`, `qa`, `testing`, `auditing`, `finishing`, `done`, and `blocked`; only supported transitions are accepted. Use one execution mode at a time: manual stages do not replace managed handoffs.
 
@@ -54,6 +54,8 @@ Bundled skill commands use `/skill:think`, `/skill:think-advisor`, `/skill:merge
 `/development <request>` is a generic development prompt that does the same domain selection without the extended Think discussion. It still requires plan approval. It is not the WordPress playbook.
 
 `/skill:wordpress-development` loads WordPress's detailed playbook directly. The skill used to be named `development`; the new name avoids collisions with future packs. `/development` remains available as the generic entry point.
+
+The shared `figma-ui-development` skill is framework-neutral and is loaded from `skills/`. It covers Figma inspection, Figma-to-code, requirements-to-Figma, Figma editing, design systems/tokens, assets, prototype/motion, Code Connect/synchronization, and visual QA. `/think` routes Figma intents to this skill. It does not grant MCP or browser permissions; authoring mutations require a separate explicit approval, and it does not replace a selected framework guide.
 
 The responsibilities are separate:
 

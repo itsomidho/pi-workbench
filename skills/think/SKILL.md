@@ -102,11 +102,26 @@ Pick who should do the work. Check the selected domain pack and the tools actual
 | Recurring or scheduled job | An available scheduling capability; otherwise explain the limitation |
 | Document, report, proposal to share | `docs` skill; spreadsheet → `xlsx`; deck → slides |
 | Dashboard, chart, visual explanation | An available visualization skill or main session |
+| Figma reference, Figma-to-code, design-system, prototype, asset, code-connect, or Figma authoring/editing task | `/skill:figma-ui-development`; use the main session when no supported domain route applies |
 | Small, obvious change (a line or two, no risk) | Just do it in the main session once the user says go |
 | Advice, decision, learning, non-code topic | Nothing to launch: the answer is the outcome |
 | Change to the shared rules (`$PI_STANDARDS_DIR/`) | Propose the edit; apply only after a yes |
 
 Say the route in one line with the reason, e.g. "Route: `/development`, full path, because it adds a REST endpoint." If two routes fit, pick one and mention the other.
+
+### Figma intent routing
+
+When the request mentions a Figma URL, file, node, frame, component, FigJam, design system, prototype, variables, assets, Code Connect, or sending code to/from Figma, classify the intent before planning:
+
+- **Figma-to-code:** inspect an existing design and implement it in the confirmed application/domain route, using `/skill:figma-ui-development` alongside the framework guide.
+- **Requirements-to-Figma:** create a new Figma file/design from requirements; route to `/skill:figma-ui-development` with main-session execution unless a supported Figma authoring route is explicitly available.
+- **Figma edit:** change an existing file, frame, component, variable, library, asset, comment, or prototype; route to `/skill:figma-ui-development` with main-session execution.
+- **Design system/tokens:** inspect, define, map, or reconcile variables, styles, libraries, or components; route to `/skill:figma-ui-development`.
+- **Prototype/motion:** create or update interactions, transitions, states, or motion; route to `/skill:figma-ui-development`.
+- **Assets/illustration:** retrieve, generate, upload, replace, or optimize Figma assets; route to `/skill:figma-ui-development`.
+- **Code Connect/sync:** inspect or change code mappings, send code to Figma, or reconcile design/code; route to `/skill:figma-ui-development`.
+
+This route selection does not authorize Figma mutations. Before any external mutation, the executing workflow must confirm the actual write-capable tools, state the exact target and operations, and obtain a separate explicit user approval. Read-only inspection and design-spec preparation may happen first. If write capability is unavailable, authoring tasks stop as blocked/spec-only; they must not silently become code tasks or claim completion. Figma-to-code may continue from a coordinator-produced spec when the implementation stage lacks Figma tools. The shared skill does not replace the selected framework guide for code implementation.
 
 ### The plan
 
