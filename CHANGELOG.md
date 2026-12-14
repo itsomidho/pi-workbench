@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.42 - 2026-12-14
+
+- Quote the Figma skill's colon-containing argument hint so skill frontmatter parses without warnings, and clarify its task/brief placeholders.
+
 ## 0.5.41 - 2026-12-13
 
 - Add complete Figma workflow modes and automatic Think routing for Figma design, editing, synchronization, and UI implementation tasks.

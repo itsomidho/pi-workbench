@@ -1,7 +1,7 @@
 ---
 name: figma-ui-development
 description: "Complete Figma workflow for inspecting, designing, editing, syncing, and validating UI/UX with available Figma MCP tools, while supporting high-fidelity Figma-to-code implementation."
-argument-hint: <task> | Brief: <path>
+argument-hint: "<task description> | Brief: <path to note>"
 ---
 
 # Figma UI development
