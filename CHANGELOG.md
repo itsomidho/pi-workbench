@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.43 - 2026-12-18
+
+- Add ranked fallback for natural-language local memory search: try exact all-term matching first, then retry with common stopwords removed using any remaining term, ranked by BM25 while preserving project scoping, source revalidation, and response limits.
+
 ## 0.5.42 - 2026-12-14
 
 - Quote the Figma skill's colon-containing argument hint so skill frontmatter parses without warnings, and clarify its task/brief placeholders.
