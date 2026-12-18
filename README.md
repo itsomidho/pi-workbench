@@ -105,6 +105,7 @@ Angle brackets mark required values; square brackets mark optional arguments. Re
 | `/task-go <task-id>` | Start an explicitly identified approved managed task. |
 | `/task-go-stop` | Stop after the current turn. |
 | `/task-go-resume [task-id]` | Resume the persisted workflow; an ID, if given, must match. |
+| `/memory-tools [status\|on\|off]` | Enable or disable the read-only memory tools for the current session after visible consent. |
 | `/task-list` | List local tasks in Pi. |
 | `/task-init <domain> <project> <slug> <title>` | Create a task in Pi. |
 | `/task-status <task-id> <next-status>` | Apply a lifecycle transition. |
@@ -300,7 +301,7 @@ Commits, pushes, publishing, merge requests, reset, clean, and other repository 
 
 ## Local task memory
 
-Use `piw memory search` to find an imported record ID, then `piw memory show` with the same project ID to inspect its saved excerpt and source status. Search first tries exact matching on up to twelve query terms; when no record matches, it retries with common stopwords removed and up to twelve unique content terms from the query, ranked by relevance. Run `piw memory forget` first without `--confirm`, then rerun it with the displayed `approvalDigest` to remove that exact record revision. Forgetting blocks re-import in that project but leaves the original task report untouched.
+Use `piw memory search` to find an imported record ID, then `piw memory show` with the same project ID to inspect its saved excerpt and source status. Search first tries exact matching on up to twelve query terms; when no record matches, it retries with common stopwords removed and up to twelve unique content terms from the query, ranked by relevance. The read-only Pi tools `memory_search` and `memory_read` are inactive by default; `/memory-tools on` shows the resolved project and provider-sharing notice before enabling them for the current session, and `/memory-tools off` disables them. Activation resets on new or resumed sessions. Run `piw memory forget` first without `--confirm`, then rerun it with the displayed `approvalDigest` to remove that exact record revision. Forgetting blocks re-import in that project but leaves the original task report untouched.
 
 To keep a human-reviewed note, use `memory propose` on an imported evidence ID and `memory accept` on the resulting note ID. Each command requires its own preview and digest confirmation. `show` labels expired notes and notes with changed or missing evidence as needing review. Search still returns task evidence only.
 

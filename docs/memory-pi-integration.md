@@ -1,6 +1,6 @@
 # Phase 4 design: read-only Pi memory integration
 
-**Status: proposed design only. No runtime code, Pi configuration, or memory policy is implemented by this document.** Manual CLI search remains the default. Automatic recall and model-context sharing remain off.
+**Status: design approved; implementation gates 2-4 are tracked separately (shared read-only service, default-inactive tools, session consent UX). Gate 5 evaluation and broader rollout are not approved.** Manual CLI search remains the default, memory tools are inactive until explicit per-session consent, and automatic recall remains off.
 
 ## Workbench commands
 
@@ -126,7 +126,7 @@ Automated tests required before any implementation is enabled:
 
 ## 8. Phased implementation and approval gates
 
-Each gate requires a separate explicit approval; this design authorizes none of them.
+Each gate requires a separate explicit approval; this design authorizes none of them. Gates 2-4 were implemented in separate approved tasks; gate 5 and later remain unapproved.
 
 1. **Design approval:** review this document and resolve open decisions.
 2. **Shared read-only service extraction (separate approval when code changes):** expose existing search/show logic as tested server functions without behavior changes; no Pi extension. If reuse requires no extraction, document that and skip with explicit approval.
