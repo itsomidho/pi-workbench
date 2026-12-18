@@ -291,6 +291,10 @@ A paired run against `45faecd` on Linux x86-64, Node 24.11.0, Intel Core Ultra 7
 
 Search still rebuilds FTS in memory. It batches SQLite inserts and validates shared storage metadata once per scan rather than once per candidate. It rechecks locks, enabled state, exclusions and the record directory before returning, and rereads the records and report digests for displayed hits. No persistent index was added.
 
+### Synthetic retrieval-quality evaluation
+
+Run `node scripts/memory-retrieval-evaluation.mjs` to create and remove a temporary two-project fixture (1,000 primary + 100 secondary synthetic reports) and score 50 frozen queries: 32 answerable (24 natural-language, 8 exact multi-term), 8 no-answer, 4 stopword-only, and 6 cross-project traps. The 2026-12-18 run scored 32/32 answerable top-five (all rank 1), 0/18 no-answer false positives, 0 safety violations, and 0 project-isolation failures; repeated fresh runs produced identical metrics. Prompts stay within the 12-term query limit so unique batch markers are not truncated; longer natural-language prompts remain a known query-limit risk. No real task data is read.
+
 ### Manual pilot result
 
 A manual CLI-only pilot used 12 user-approved sanitized reports from one project and a frozen 4-calibration/20-held-out prompt set (12 answerable, 8 no-answer). Initial natural-language retrieval returned 0/12 answerable top-five hits and 0/8 no-answer false positives with zero safety violations. After adding the stopword-filtered ranked fallback in `v0.5.43`, recreating the same hash-verified sanitized copies and frozen prompts produced 12/12 answerable top-five hits (all rank 1), 0/8 no-answer false positives, 0 safety violations, and 4/4 calibration hits. The human matched-pair time/repeated-step comparison was not performed. Scratch data and sanitized copies were removed at closeout. Keep manual CLI as the default; broader evaluation and read-only Pi integration require separate approval. See the [manual memory pilot plan](memory-pilot.md) for the recorded results.
