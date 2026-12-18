@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.44 - 2026-12-18
+
+- Add a deterministic synthetic retrieval evaluation for local memory search across two synthetic projects, and record the passing evaluation result and 12-term prompt-limit risk in the memory design.
+- Keep fallback content terms from the full query after stopword filtering and deduplication before the 12-term budget, preserving trailing terms in long natural-language queries while exact matching stays bounded.
+- Add the Phase 4 read-only Pi memory integration design covering tool contracts, project resolution, opt-in/context-sharing consent, safety test gates, and phased approvals.
+
 ## 0.5.43 - 2026-12-18
 
 - Add ranked fallback for natural-language local memory search: try exact all-term matching first, then retry with common stopwords removed using any remaining term, ranked by BM25 while preserving project scoping, source revalidation, and response limits.

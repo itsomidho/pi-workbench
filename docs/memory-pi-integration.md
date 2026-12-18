@@ -2,6 +2,18 @@
 
 **Status: proposed design only. No runtime code, Pi configuration, or memory policy is implemented by this document.** Manual CLI search remains the default. Automatic recall and model-context sharing remain off.
 
+## Workbench commands
+
+This design adds no new CLI commands. Until a separate implementation approval, manual memory workflows use the existing commands:
+
+| Command | Purpose |
+| --- | --- |
+| `piw memory search <query> --project <project-id>` | Manual local search. |
+| `piw memory show <record-id> --project <project-id>` | Inspect a stored record and source status. |
+| `piw memory doctor` | Check storage and SQLite/FTS5 capability. |
+
+The proposed `memory_search` and `memory_read` Pi tools are design-only and are not implemented or active by default.
+
 ## 1. Scope
 
 This design covers a future, explicitly enabled read-only Pi integration for local task memory:
