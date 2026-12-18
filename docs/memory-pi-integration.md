@@ -49,15 +49,15 @@ Common rules for both tools:
 Input:
 
 ```json
-{ "query": "string (1-200 chars)", "limit": "optional integer 1-5" }
+{ "query": "string (1-200 chars)" }
 ```
 
 Behavior:
 
 - Resolve the project server-side from the session working directory (section 4); fail closed if not exactly one enrolled project matches.
 - Enforce memory enabled, readable project, no writer lock, and SQLite FTS5 availability through the existing search path.
-- Return at most `limit` (default 5) bounded results containing record ID, revision, title, bounded excerpt, evidence status, review state, source status, and source citation (task ID/artifact/digest/recorded date).
-- Preserve the existing excerpt/response byte limits; never include raw report fields, omitted source content, or other projects.
+- Return at most 5 bounded results; the model cannot override the limit. Each result contains record ID, revision, title, bounded excerpt, evidence status, review state, source status, and source citation (task ID/artifact/digest/recorded date), plus explicit truncation/warnings.
+- Preserve existing bounds: search uses the existing excerpt limit and 4,000-byte compact response cap; read reuses show bounds (1,200 UTF-16 code unit excerpt, 16 KiB compact response cap). Never include raw report fields, omitted source content, or other projects.
 - If the source became stale/missing or the project is disabled, return the existing warning/error behavior rather than stale hits.
 
 ### `memory_read`
@@ -71,7 +71,7 @@ Input:
 Behavior:
 
 - Resolve the project server-side; validate the record belongs to that project and is not excluded.
-- Return a bounded stored excerpt, revision, kind, provenance, review/evidence status, and source status/freshness.
+- Return a bounded stored excerpt, revision, kind, provenance, review/evidence status, and source status/freshness using the existing `show` bounds.
 - Do not read or print raw report files; use the existing stored-record show path.
 - Missing, excluded, malformed, or other-project records fail closed with a bounded error.
 
@@ -81,13 +81,14 @@ Behavior:
 - Match only against explicitly enrolled projects in the configured memory store; never infer a project from task-folder labels or a model argument.
 - If the working directory is unenrolled, not a repository, or matches zero/multiple projects, fail closed with an explanation and suggest manual `piw memory inspect`/`init` or CLI search.
 - Re-resolve on session working-directory changes/resume; do not cache a project across a cwd change.
-- Worktree/subdirectory behavior must be specified and tested: exact identity rules only, with ambiguous mappings failing closed rather than guessing.
+- Resolve through `inspectRepository(ctx.cwd)` so subdirectories resolve through repository root/common identity and worktrees share the enrolled common identity only. Non-Git workspaces, unenrolled roots, and ambiguous/multiple matches fail closed. A monorepo is one repository identity unless a future approved policy maps components separately.
 
 ## 5. Opt-in, activation, and model-context sharing
 
 - **Default:** tools are inactive and absent from the model tool set; no startup, turn-boundary, or per-tool-call memory injection occurs.
-- **Activation:** explicit per-session command/UI action, with visible confirmation of the target project and tool names. A new session starts inactive. Persisting a per-project preference requires separate explicit choice and must still show the active-project scope.
-- **Separate sharing consent:** activating tools inherently means a model-invoked tool result may be sent to the active model provider. Before activation, show a clear notice that retrieved excerpts will enter the model conversation and may be sent to that provider; require explicit confirmation. Project enrollment or trust alone never grants this.
+- **Activation:** explicit per-session command/UI action held in session memory only, with visible confirmation of target project and tool names. New, resumed, or restarted sessions start inactive. Persistent per-project opt-in is deferred to gate 6 with separate explicit approval and must show the active-project scope.
+- **Separate sharing consent:** activating tools inherently means a model-invoked tool result may be sent to the active model provider. Show a visible notice that retrieved excerpts enter the model conversation and may be sent to that provider; require explicit confirmation for every provider, including local providers, until a separately approved provider-trust distinction exists. Project enrollment or trust alone never grants this.
+- **Audit:** local-only session metadata entries (tool name, project ID, timestamp, result count/status) may be recorded through Pi's local-only session entry mechanism; query text, excerpts, record IDs, and source content are never logged. No persistent content logs or external telemetry.
 - **Off switch:** disabling tools removes them from the active tool set immediately and restores default non-injection behavior. Disabling memory storage remains an additional independent control.
 - **Revocation:** a session can disable sharing/tools without deleting stored memory; forgetting memory remains a separate confirmed CLI action.
 - **No hidden injection:** do not automatically search before planning, attach memory to system prompts, inject after tool calls, or share memory with nested/advisor/model calls.
@@ -103,6 +104,7 @@ Behavior:
 - Bounds: enforce result count, excerpt length, and response byte budget at the server boundary before returning to the model.
 - No side effects: read-only tools cannot mutate memory, tasks, reports, standards, approvals, or Pi settings (other than the explicit activation/off-switch action owned by the user).
 - No external requests: tools perform no fetch/network/model calls and do not execute remembered commands.
+- No content logging: never log query text, excerpts, record IDs, or source content; only local session metadata audit is allowed, with no external telemetry.
 
 ## 7. Test and evaluation gates
 
@@ -110,7 +112,7 @@ Automated tests required before any implementation is enabled:
 
 1. Tool availability is default-off; project/trust/enrollment alone does not activate tools or sharing.
 2. Explicit session activation requires visible consent; new session resets; off switch removes tools immediately.
-3. Server project resolution rejects unenrolled, ambiguous, and non-repository cwd; cwd changes re-resolve; tool input cannot override project/path.
+3. Server project resolution rejects unenrolled, ambiguous, non-Git, and non-repository cwd; worktrees/subdirectories resolve through `inspectRepository`; monorepos stay one repository identity; cwd changes re-resolve; tool input cannot override project/path.
 4. `memory_search`/`memory_read` match CLI scoping, disabled/writer-lock/SQLite, stale/missing source, exclusion, bounds, and freshness outcomes.
 5. Cross-project leakage attempts via `recordId` or query return no other-project data.
 6. Prompt-injection text is returned as data only; no tool execution, approval mutation, or permission change.
@@ -119,28 +121,31 @@ Automated tests required before any implementation is enabled:
 9. No automatic injection hooks exist on startup/turn/tool lifecycle; only direct model-invoked tool calls after consent.
 10. Provider/consent tests verify sharing notice, revocation, session reset, and failure without memory.
 11. Manual CLI workflows and existing response/search semantics remain unchanged when tools are off.
-12. Human baseline/real-task evaluation or a separately approved evaluation confirms usefulness before broader rollout; synthetic metrics alone are not sufficient for enabling automatic recall.
+12. Human baseline or a separately approved real-sanitized-corpus evaluation confirms usefulness before gate 5 controlled model evaluation or user-facing enablement; synthetic metrics alone are not sufficient for enabling automatic recall.
+13. No content logs or external telemetry are emitted; any local audit metadata is bounded and contains no query/excerpt/record/source content.
 
 ## 8. Phased implementation and approval gates
 
 Each gate requires a separate explicit approval; this design authorizes none of them.
 
 1. **Design approval:** review this document and resolve open decisions.
-2. **Shared read-only service extraction (optional):** expose existing search/show logic as tested server functions without behavior changes; no Pi extension.
+2. **Shared read-only service extraction (separate approval when code changes):** expose existing search/show logic as tested server functions without behavior changes; no Pi extension. If reuse requires no extraction, document that and skip with explicit approval.
 3. **Pi extension tool registration, default inactive:** implement tool schemas, server project resolution, bounds, and fail-closed behavior; keep tools absent/off by default in tests.
-4. **Explicit activation/consent UX:** add per-session activation, visible sharing notice, off switch, and tests; no automatic recall or startup injection.
-5. **Controlled evaluation:** run approved local/sanitized evaluation of model tool calls, output budgets, and safety; no real sensitive data without explicit scope.
+4. **Explicit activation/consent UX:** add session-only activation, visible sharing notice for every provider, off switch, local metadata audit, and tests; no automatic recall or startup injection.
+5. **Controlled evaluation:** requires human baseline or an approved real-sanitized-corpus evaluation before controlled model evaluation or user-facing enablement; run approved local/sanitized evaluation of tool calls, output budgets, and safety; no real sensitive data without explicit scope.
 6. **Further policy decision:** decide whether automatic recall, persistent per-project opt-in, local/remote provider distinctions, or any broader rollout is warranted. Each needs new approval.
 
-## 9. Open decisions
+## 9. Resolved decisions
 
-- Where per-project/session activation state lives, its lifetime, and how revocation is audited locally.
-- Whether local model providers still require the same visible sharing notice (conservative default: yes for any model provider until explicitly distinguished).
-- Exact tool input/output fields, truncation metadata, and whether `limit` is exposed to the model or fixed to 5.
-- Git worktree/subdirectory mapping policy and behavior for non-Git workspaces or monorepos.
-- Whether tool-use telemetry/logging is allowed, what is redacted, and retention limits.
-- Whether human baseline/real-task evaluation must pass before gate 3 or can wait until gate 5.
-- Whether to implement shared service extraction separately from Pi extension registration.
+- **Activation state:** session-only in-memory activation; new/resumed/restarted sessions start inactive. Local-only session metadata audit is allowed without content. Persistent per-project opt-in is deferred to gate 6 with separate approval.
+- **Provider notice:** the same visible sharing notice is required for all model providers, including local ones, until a separately approved provider-trust distinction exists.
+- **Tool schema and bounds:** `memory_search` accepts only `{query}` with a fixed limit of 5; `memory_read` accepts only `{recordId}`. Reuse existing search/show bounds with explicit truncation/warnings; the model cannot set limits.
+- **Project resolution:** resolve via `inspectRepository(ctx.cwd)` and enrolled identity only; subdirectories and worktrees follow repository/common identity; a monorepo is one identity; non-Git/unenrolled/ambiguous cases fail closed.
+- **Logging/telemetry:** no query, excerpt, record-ID, or source-content logging and no external telemetry; only bounded local session metadata audit is allowed.
+- **Human/real-task evaluation timing:** not required for gate 3 default-inactive registration; required before gate 5 controlled model evaluation or any user-facing enablement.
+- **Shared extraction:** implement gate 2 separately when code changes; skip only with explicit approval and documented reuse of existing functions.
+
+No blocking open decisions remain for gate 2 or gate 3. Persistent opt-in, provider distinctions, automatic recall, and broader rollout remain later-gate decisions requiring separate approval.
 
 ## 10. Acceptance checklist for this design
 
