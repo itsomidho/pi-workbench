@@ -178,6 +178,19 @@ test('natural-language queries fall back to ranked content terms when exact matc
   assert.equal(found.results[0].sourceStatus, 'current');
 });
 
+test('long natural-language queries retain trailing content terms after stopword filtering', async t => {
+  const f = await fixture(t);
+  const dir = initMainSessionTask('long-query-target', 'Synthetic timeout alpha report', f.tasks);
+  const report = buildTaskReport(dir, { tasksRoot: f.tasks, status: 'completed', generatedAt: '2026-01-02T03:04:05.000Z' });
+  report.issue.goal = 'Synthetic timeout alpha report for batch b777';
+  fs.mkdirSync(path.join(dir, 'reports')); fs.writeFileSync(path.join(dir, 'reports/final.json'), JSON.stringify(report));
+  const taskId = path.relative(f.tasks, dir), preview = previewImport(f.root, f.tasks, f.projectId, taskId);
+  await confirmImport(f.root, f.tasks, f.projectId, taskId, preview.approvalDigest);
+  const found = await searchMemory(f.root, f.tasks, f.projectId, 'what did they do where was the which who would you be synthetic timeout alpha batch b777');
+  assert.equal(found.results.length, 1);
+  assert.equal(found.results[0].source.taskId, taskId);
+});
+
 test('exact multi-term matching takes priority over fallback and stopword-only or no-answer queries return no rows', async t => {
   const f = await fixture(t);
   async function addTask(slug, title, goal) {

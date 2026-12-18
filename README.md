@@ -300,7 +300,7 @@ Commits, pushes, publishing, merge requests, reset, clean, and other repository 
 
 ## Local task memory
 
-Use `piw memory search` to find an imported record ID, then `piw memory show` with the same project ID to inspect its saved excerpt and source status. Search first requires all query terms; when no record matches, it retries with common stopwords removed using any remaining term and ranks the results. Run `piw memory forget` first without `--confirm`, then rerun it with the displayed `approvalDigest` to remove that exact record revision. Forgetting blocks re-import in that project but leaves the original task report untouched.
+Use `piw memory search` to find an imported record ID, then `piw memory show` with the same project ID to inspect its saved excerpt and source status. Search first tries exact matching on up to twelve query terms; when no record matches, it retries with common stopwords removed and up to twelve unique content terms from the query, ranked by relevance. Run `piw memory forget` first without `--confirm`, then rerun it with the displayed `approvalDigest` to remove that exact record revision. Forgetting blocks re-import in that project but leaves the original task report untouched.
 
 To keep a human-reviewed note, use `memory propose` on an imported evidence ID and `memory accept` on the resulting note ID. Each command requires its own preview and digest confirmation. `show` labels expired notes and notes with changed or missing evidence as needing review. Search still returns task evidence only.
 

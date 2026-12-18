@@ -16,8 +16,9 @@ const quoteTerm = term => `"${term.replaceAll('"', '""')}"`;
 // project. Nothing is persisted and external services are never contacted.
 export async function searchMemory(root, tasksRoot, projectId, query) {
   if (typeof query !== 'string' || query.length > 200) throw new Error('Search query must be at most 200 characters');
-  const terms = query.match(/[\p{L}\p{N}_]+/gu)?.slice(0, 12) ?? [];
-  if (!terms.length) throw new Error('Search query has no searchable terms');
+  const allTerms = query.match(/[\p{L}\p{N}_]+/gu) ?? [];
+  const terms = allTerms.slice(0, 12);
+  if (!allTerms.length) throw new Error('Search query has no searchable terms');
   root = requireReadableProject(root, projectId);
   let DatabaseSync;
   try { ({ DatabaseSync } = await import('node:sqlite')); } catch { throw new Error('SQLite FTS5 is unavailable; local search cannot run'); }
@@ -52,12 +53,12 @@ export async function searchMemory(root, tasksRoot, projectId, query) {
     let rows = selectRows(terms.map(quoteTerm).join(' AND '));
     if (!rows.length) {
       const seen = new Set();
-      const fallbackTerms = terms.filter(term => {
+      const fallbackTerms = allTerms.filter(term => {
         const key = term.toLowerCase();
         if (commonStopwords.has(key) || seen.has(key)) return false;
         seen.add(key);
         return true;
-      });
+      }).slice(0, 12);
       if (fallbackTerms.length) rows = selectRows(fallbackTerms.map(quoteTerm).join(' OR '));
     }
     if (rows.length > resultLimit) response.truncated = true;
