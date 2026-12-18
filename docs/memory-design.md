@@ -229,7 +229,7 @@ The following interfaces remain **proposed, not implemented**:
 
 CLI write commands must use explicit confirmation; noninteractive confirmation is tied to the displayed proposal revision/digest rather than a generic future blanket approval. Exact option syntax remains subject to implementation review.
 
-Initially expose only read-only `memory_search` and `memory_read` tools to Pi, after validating Pi's current extension API. They cannot accept, delete, execute commands, invoke models, or promote knowledge. Tools use server-resolved project context, validate IDs and enforce the same privacy and project filters as the CLI. A role name or tool description is not a permission boundary.
+Initially expose only read-only `memory_search` and `memory_read` tools to Pi, after validating Pi's current extension API. They cannot accept, delete, execute commands, invoke models, or promote knowledge. Tools use server-resolved project context, validate IDs and enforce the same privacy and project filters as the CLI. A role name or tool description is not a permission boundary. See the [Phase 4 read-only Pi integration design](memory-pi-integration.md) for the proposed contracts, consent policy, safety gates, and open decisions.
 
 Default behavior remains manual invocation. A later explicit per-project/session opt-in can search before planning and offer a bounded context brief. Do not inject all memory at startup or after every tool call. Making content available to a remote model requires a separate visible consent policy; project enrollment alone permits local storage/search, not model-context sharing. Human CLI search remains available without that permission.
 
