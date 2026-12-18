@@ -15,7 +15,8 @@
       "./extensions/model-router.ts",
       "./extensions/domain-discovery.ts",
       "./extensions/task-workflow.ts",
-      "./extensions/workflow-orchestrator.ts"
+      "./extensions/workflow-orchestrator.ts",
+      "./extensions/memory-tools.ts"
     ],
     "skills": [
       "./skills"
