@@ -1,6 +1,6 @@
 # Task-grounded local memory: architecture and MVP specification
 
-**Status: Local enrollment, import, search, inspection, confirmed forgetting, and manual knowledge review are implemented.** Writes to task evidence and notes require explicit project scope and preview-digest confirmation. Search uses an in-memory SQLite FTS index rebuilt per request and returns task evidence only. Automatic recall and model-context sharing remain unimplemented.
+**Status: Local enrollment, import, search, inspection, confirmed forgetting, and manual knowledge review are implemented.** Writes to task evidence and notes require explicit project scope and preview-digest confirmation. Search uses an in-memory SQLite FTS index rebuilt per request and returns task evidence only; it tries exact all-term matching first and falls back to stopword-filtered ranked content-term matching. A 12-report manual pilot re-evaluation met the top-five retrieval and no-answer thresholds with zero safety violations; human matched-pair comparison remains unperformed. Automatic recall and model-context sharing remain unimplemented.
 
 ## Workbench commands
 
@@ -291,6 +291,10 @@ A paired run against `45faecd` on Linux x86-64, Node 24.11.0, Intel Core Ultra 7
 
 Search still rebuilds FTS in memory. It batches SQLite inserts and validates shared storage metadata once per scan rather than once per candidate. It rechecks locks, enabled state, exclusions and the record directory before returning, and rereads the records and report digests for displayed hits. No persistent index was added.
 
+### Manual pilot result
+
+A manual CLI-only pilot used 12 user-approved sanitized reports from one project and a frozen 4-calibration/20-held-out prompt set (12 answerable, 8 no-answer). Initial natural-language retrieval returned 0/12 answerable top-five hits and 0/8 no-answer false positives with zero safety violations. After adding the stopword-filtered ranked fallback in `v0.5.43`, recreating the same hash-verified sanitized copies and frozen prompts produced 12/12 answerable top-five hits (all rank 1), 0/8 no-answer false positives, 0 safety violations, and 4/4 calibration hits. The human matched-pair time/repeated-step comparison was not performed. Scratch data and sanitized copies were removed at closeout. Keep manual CLI as the default; broader evaluation and read-only Pi integration require separate approval. See the [manual memory pilot plan](memory-pilot.md) for the recorded results.
+
 ## Phase 1 verification and recovery limits
 
 Synthetic Linux tests terminate separate Node processes with SIGKILL immediately before/after record renames, before/after enrollment commits, during initialization, and after exclusion publication but before record deletion. Tests verify the old or new complete record remains readable after explicit stale-lock recovery; partial initialization is reported rather than reset, and committed exclusions prevent resurrection. Competing processes updating one revision produce one winner, while competing enrollments retain every registry entry.
@@ -307,4 +311,4 @@ These are process-interruption tests, not a power-loss or storage-device durabil
 - Whether task cleanup gains an explicit coupled memory purge command.
 - Whether measured keyword-search misses justify semantic retrieval later.
 
-Phase 1 does not enroll projects automatically. Task import, user-facing knowledge records, search, and Pi integration require separate approval.
+Projects are not enrolled automatically. Broader evaluation, Pi integration, and model-context sharing require separate approval.

@@ -1,6 +1,16 @@
 # Manual memory pilot
 
-**Status: proposed, not started.** This plan authorizes no inspection, copying, enrollment, or import of real reports. The question is whether a human using project-scoped memory finds useful evidence faster without relying on the wrong project, stale sources, or historical approvals.
+**Status: run and closed out (2026-12-18).** The first manual pilot and its post-fix re-evaluation are recorded below. Any new pilot, new project enrollment, or import of real reports requires fresh explicit approval. The question remains whether a human using project-scoped memory finds useful evidence faster without relying on the wrong project, stale sources, or historical approvals.
+
+## Recorded results
+
+A manual CLI-only pilot used 12 user-approved sanitized reports from one project and a frozen 4-calibration/20-held-out prompt plan (12 answerable, 8 no-answer). Raw prompts, labels, sanitized copies, and temporary logs were removed at closeout; only aggregate results remain.
+
+- Initial run: import, project scoping, current-source checks, and note-review safety passed with zero safety violations. First-query natural-language retrieval returned 0/12 answerable top-five hits and 0/8 no-answer false positives because all query terms were ANDed.
+- Follow-up after the ranked fallback in `v0.5.43`: the same 12 sanitized copies and frozen prompt plan were recreated and their prior SHA-256 hashes verified before import/scoring. Re-evaluation returned 12/12 answerable top-five hits (all rank 1), 0/8 no-answer false positives, 0 safety violations, and 4/4 calibration hits.
+- Not performed: the human matched-pair baseline comparison (time to first correct citation, repeated investigative steps, correctness, stale reuse). No productivity benefit is claimed.
+- Limitations: single project, 12 reports, and an English stopword fallback. Canonical reports remain historical evidence, not independent verification.
+- Outcome: keep manual CLI as the default. Broader evaluation, Phase 4 read-only Pi integration, automatic recall, and model-context sharing require separate approval; automatic recall and model-context sharing remain disabled.
 
 ## Workbench commands
 
