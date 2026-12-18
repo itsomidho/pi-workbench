@@ -3,6 +3,14 @@ import { reportDigest } from './memory-import.mjs';
 import { truncateMemoryText } from './memory-text.mjs';
 
 const resultLimit = 5, warningLimit = 5, responseByteLimit = 4000;
+const commonStopwords = new Set([
+  'a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'being', 'but', 'by', 'can', 'could', 'did', 'do', 'does',
+  'for', 'from', 'had', 'has', 'have', 'he', 'her', 'his', 'how', 'i', 'if', 'in', 'into', 'is', 'it', 'its',
+  'me', 'my', 'of', 'on', 'or', 'our', 'she', 'should', 'that', 'the', 'their', 'them', 'then', 'there', 'these',
+  'they', 'this', 'those', 'to', 'us', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'who', 'why', 'will',
+  'with', 'would', 'you', 'your'
+]);
+const quoteTerm = term => `"${term.replaceAll('"', '""')}"`;
 
 // The derived index is ephemeral and rebuilt only from one explicitly selected
 // project. Nothing is persisted and external services are never contacted.
@@ -40,8 +48,18 @@ export async function searchMemory(root, tasksRoot, projectId, query) {
       records.set(record.id, record.revision);
     });
     db.exec('COMMIT');
-    const match = terms.map(term => `"${term.replaceAll('"', '""')}"`).join(' AND ');
-    const rows = db.prepare('SELECT id, bm25(docs) AS rank FROM docs WHERE docs MATCH ? ORDER BY rank, id LIMIT ?').all(match, resultLimit + 1);
+    const selectRows = match => db.prepare('SELECT id, bm25(docs) AS rank FROM docs WHERE docs MATCH ? ORDER BY rank, id LIMIT ?').all(match, resultLimit + 1);
+    let rows = selectRows(terms.map(quoteTerm).join(' AND '));
+    if (!rows.length) {
+      const seen = new Set();
+      const fallbackTerms = terms.filter(term => {
+        const key = term.toLowerCase();
+        if (commonStopwords.has(key) || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      if (fallbackTerms.length) rows = selectRows(fallbackTerms.map(quoteTerm).join(' OR '));
+    }
     if (rows.length > resultLimit) response.truncated = true;
     for (const row of rows.slice(0, resultLimit)) {
       // Revalidate exclusion, revisions and source after indexing to prevent stale hits.

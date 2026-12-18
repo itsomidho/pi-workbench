@@ -168,6 +168,36 @@ test('excluded records never return and malformed search input is bounded', asyn
   assert.equal((await searchMemory(f.root,f.tasks,f.projectId,'" OR *')).results.length, 0); // FTS operators are treated as terms.
 });
 
+test('natural-language queries fall back to ranked content terms when exact matching has no rows', async t => {
+  const f = await fixture(t);
+  const p = previewImport(f.root, f.tasks, f.projectId, f.taskId);
+  await confirmImport(f.root, f.tasks, f.projectId, f.taskId, p.approvalDigest);
+  const found = await searchMemory(f.root, f.tasks, f.projectId, 'Where was the synthetic timeout regression implemented?');
+  assert.equal(found.results.length, 1);
+  assert.equal(found.results[0].source.taskId, f.taskId);
+  assert.equal(found.results[0].sourceStatus, 'current');
+});
+
+test('exact multi-term matching takes priority over fallback and stopword-only or no-answer queries return no rows', async t => {
+  const f = await fixture(t);
+  async function addTask(slug, title, goal) {
+    const dir = initMainSessionTask(slug, title, f.tasks);
+    const report = buildTaskReport(dir, { tasksRoot: f.tasks, status: 'completed', generatedAt: '2026-01-02T03:04:05.000Z' });
+    report.issue.goal = goal;
+    fs.mkdirSync(path.join(dir, 'reports')); fs.writeFileSync(path.join(dir, 'reports/final.json'), JSON.stringify(report));
+    const taskId = path.relative(f.tasks, dir), preview = previewImport(f.root, f.tasks, f.projectId, taskId);
+    await confirmImport(f.root, f.tasks, f.projectId, taskId, preview.approvalDigest);
+    return taskId;
+  }
+  const exact = await addTask('exact-priority-a', 'Alpha beta exact fixture', 'Alpha beta exact goal');
+  await addTask('exact-priority-b', 'Alpha gamma fallback fixture', 'Alpha gamma goal');
+  const exactResult = await searchMemory(f.root, f.tasks, f.projectId, 'alpha beta');
+  assert.equal(exactResult.results.length, 1);
+  assert.equal(exactResult.results[0].source.taskId, exact);
+  assert.deepEqual((await searchMemory(f.root, f.tasks, f.projectId, 'where was the which')).results, []);
+  assert.deepEqual((await searchMemory(f.root, f.tasks, f.projectId, 'kubernetes ingress rollout')).results, []);
+});
+
 test('CLI requires project and preview confirmation and never auto-enrolls', async t => {
   const f = await fixture(t);
   const cli = new URL('./piw.mjs', import.meta.url).pathname;
