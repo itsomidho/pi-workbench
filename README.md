@@ -305,7 +305,7 @@ Use `piw memory search` to find an imported record ID, then `piw memory show` wi
 
 To keep a human-reviewed note, use `memory propose` on an imported evidence ID and `memory accept` on the resulting note ID. Each command requires its own preview and digest confirmation. `show` labels expired notes and notes with changed or missing evidence as needing review. Search still returns task evidence only.
 
-See the [task-grounded memory design](docs/memory-design.md) for privacy and recovery, and the [manual memory pilot plan](docs/memory-pilot.md) for a proposed local evaluation. **Automatic recall and model-context sharing are not implemented.**
+See the [task-grounded memory design](docs/memory-design.md) for privacy and recovery, the [manual memory pilot plan](docs/memory-pilot.md) for the controlled pilot, and the [real-usage evaluation protocol](docs/memory-usage-evaluation.md) for evaluating Memory on real sessions. **Automatic recall and model-context sharing are not implemented.**
 
 ## Data locations
 
