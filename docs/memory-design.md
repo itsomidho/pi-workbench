@@ -150,6 +150,7 @@ Common fields:
 | `schemaVersion`, `id`, `revision` | Storage format and stable record identity |
 | `projectId`, `kind` | Scope and `task-evidence` or `knowledge` |
 | `title`, `summary`, `tags` | Bounded searchable text, not unrestricted attachments |
+| `evidence` (optional) | Bounded structured acceptance criteria, plan and outcome for task evidence |
 | `sources[]` | Task ID, task-relative artifact path, JSON pointer, digest and recorded timestamp |
 | `createdAt`, `updatedAt` | UTC timestamps |
 | `privacy` | Local storage; export/model-context permission policy |
@@ -192,6 +193,10 @@ Example, illustrative only:
 ```
 
 Never store an old absolute executable path as an unconditional procedure. Unknown conditions remain unknown, not invented defaults.
+
+### Storage schema compatibility
+
+The `evidence` field is optional and additive: records written before its introduction remain valid and stay readable, searchable, and displayable, and `show` simply omits `evidence` when absent. However, every record read path validates against the current `memory-record.schema.json` and rejects unknown top-level keys (`additionalProperties: false`). A build older than the `evidence` field therefore rejects enriched records on read ("Invalid or unsupported memory record schema"). Downgrading/rolling back to a pre-evidence version requires re-applying the newer build or forgetting the enriched records; records without `evidence` are unaffected. Do not hand-edit records to strip `evidence` as a workaround.
 
 ## 8. Trust, freshness and corrections
 

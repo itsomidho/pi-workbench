@@ -110,6 +110,17 @@ test('show output is byte-bounded and does not split a Unicode code point', asyn
   assert.equal(view.source.status, 'current');
 });
 
+test('show fails closed when max-bounded evidence exceeds the output budget under escaping', async t => {
+  const f = await fixture(t);
+  const evidence = {
+    criteria: Array.from({ length: 12 }, () => ({ criterion: '"'.repeat(500), status: 'met' })),
+    plan: '\\'.repeat(1500),
+    outcome: '\\'.repeat(1500)
+  };
+  await writeDraft(f.root, f.projectId, { ...f.record, revision: 2, summary: '"'.repeat(1200), evidence }, 1);
+  assert.throws(() => showMemoryRecord(f.root, f.tasks, f.projectId, f.recordId), /output budget/);
+});
+
 test('forget removes only the confirmed project record and blocks both original and revised re-imports', async t => {
   const f = await fixture(t), other = await f.importTo(f.otherId);
   const marksBefore = fs.readFileSync(f.marks), sourceBefore = fs.readFileSync(f.reportFile);

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { initMainSessionTask, buildTaskReport } from './report-data.mjs';
-import { initializeMemory, enrollProject, excludeRecord, listProjects } from './memory-store.mjs';
+import { initializeMemory, enrollProject, excludeRecord, listProjects, readRecord } from './memory-store.mjs';
 import { atomicJson } from './memory-files.mjs';
 import { inspectRepository } from './memory-identity.mjs';
 import { previewImport, confirmImport } from './memory-import.mjs';
@@ -60,6 +60,11 @@ test('bounded structured evidence is stored and shown; sensitive content omitted
   assert.ok(!JSON.stringify(p.record).includes('AKIA1234567890ABCDEF'));
   assert.ok(JSON.stringify(p.record).includes('[sensitive field omitted]'));
   await confirmImport(f.root, f.tasks, f.projectId, f.taskId, p.approvalDigest);
+  const stored = readRecord(f.root, f.projectId, p.record.id);
+  assert.equal(stored.evidence.criteria.length, 3);
+  const found = await searchMemory(f.root, f.tasks, f.projectId, 'timeout');
+  assert.equal(found.results.length, 1);
+  assert.equal(found.results[0].source.taskId, f.taskId);
   const shown = showMemoryRecord(f.root, f.tasks, f.projectId, p.record.id);
   assert.equal(shown.evidence.criteria.length, 3);
   assert.equal(shown.evidence.criteria[0].status, 'met');
@@ -89,9 +94,27 @@ test('records without evidence remain readable and show omits evidence', async t
   const p = previewImport(f.root, f.tasks, f.projectId, f.taskId);
   assert.ok(!('evidence' in p.record));
   await confirmImport(f.root, f.tasks, f.projectId, f.taskId, p.approvalDigest);
+  const stored = readRecord(f.root, f.projectId, p.record.id);
+  assert.ok(!('evidence' in stored));
+  const found = await searchMemory(f.root, f.tasks, f.projectId, 'timeout');
+  assert.equal(found.results.length, 1);
+  assert.equal(found.results[0].source.taskId, f.taskId);
   const shown = showMemoryRecord(f.root, f.tasks, f.projectId, p.record.id);
   assert.ok(!('evidence' in shown));
   assert.equal(shown.truncated, false);
+});
+
+test('schema regression: evidence remains an allowed optional record property', () => {
+  const schema = JSON.parse(fs.readFileSync(new URL('../schemas/memory-record.schema.json', import.meta.url), 'utf8'));
+  assert.ok(schema.properties.evidence, 'record schema lost the evidence property');
+  assert.ok(!schema.required.includes('evidence'), 'evidence must remain optional');
+  assert.equal(schema.properties.evidence.additionalProperties, false);
+  const criteria = schema.properties.evidence.properties.criteria;
+  assert.equal(criteria.maxItems, 12);
+  assert.equal(criteria.items.properties.criterion.maxLength, 500);
+  assert.ok(criteria.items.properties.status.enum.includes('met'));
+  assert.equal(schema.properties.evidence.properties.plan.maxLength, 1500);
+  assert.equal(schema.properties.evidence.properties.outcome.maxLength, 1500);
 });
 
 test('report timestamps are normalized deterministically and invalid timestamps are rejected explicitly', async t => {
