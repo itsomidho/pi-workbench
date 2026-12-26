@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.45 - 2026-12-26
+
+- Resolve Phase 4 memory integration design decisions and document the phased approval gates for read-only Pi memory.
+- Extract a shared Pi-independent read-only memory service that resolves project context from the working directory and fails closed for non-Git, unenrolled, ambiguous, disabled, and locked states.
+- Register default-inactive, read-only `memory_search` and `memory_read` Pi tools with strict schemas, cwd-based project resolution, bounded outputs, and safe errors.
+- Add per-session `/memory-tools on|off` consent UX with a visible provider notice, session reset, and metadata-only audit; automatic recall and model-context sharing stay disabled.
+- Add a deterministic mock-provider evaluation of the real Pi tool-call path covering inactive/forced-activation refusal, consent activation, bounded search/read, and the off switch.
+- Store bounded, structured acceptance criteria, plan, and outcome (`evidence`) in imported task evidence so `memory show` returns the stored criteria, plan, and outcome alongside the summary, while preserving privacy, project isolation, and read-only boundaries.
+- Harden memory evidence compatibility and output-budget tests: legacy and enriched records across read/search/show, a schema regression guard, and show failing closed at the 16 KiB budget under escaping.
+
 ## 0.5.44 - 2026-12-18
 
 - Add a deterministic synthetic retrieval evaluation for local memory search across two synthetic projects, and record the passing evaluation result and 12-term prompt-limit risk in the memory design.
