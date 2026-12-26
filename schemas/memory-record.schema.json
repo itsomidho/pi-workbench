@@ -49,6 +49,45 @@
       "type": "string",
       "maxLength": 4000
     },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "criteria": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "criterion",
+              "status"
+            ],
+            "properties": {
+              "criterion": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "status": {
+                "enum": [
+                  "met",
+                  "unmet",
+                  "unverified"
+                ]
+              }
+            }
+          }
+        },
+        "plan": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "outcome": {
+          "type": "string",
+          "maxLength": 1500
+        }
+      }
+    },
     "tags": {
       "type": "array",
       "maxItems": 20,

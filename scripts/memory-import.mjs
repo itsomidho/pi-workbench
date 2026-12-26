@@ -72,12 +72,22 @@ export function previewImport(root, tasksRoot, projectId, taskId) {
   const goal = safeText(report.issue.goal, 500);
   const checks = report.verification.slice(0, 8).map(c => `${safeText(c.name, 120)}: ${c.status}`);
   const summary = [`Goal: ${goal || 'not recorded'}`, `Report: ${report.task.status}`, `Lifecycle: ${safeText(report.task.lifecycleStatus,80) || 'unknown'}`, `Checks: ${checks.join('; ') || 'none recorded'}`].join('\n');
+  const criteriaStatuses = new Set(['met', 'unmet', 'unverified']);
+  const criteria = (report.acceptanceCriteria ?? []).slice(0, 12)
+    .map(item => ({ criterion: safeText(item?.criterion, 500), status: criteriaStatuses.has(item?.status) ? item.status : 'unverified' }))
+    .filter(item => item.criterion);
+  const plan = safeText(report.plan?.content, 1500);
+  const outcome = safeText(report.outcome?.summary, 1500);
+  const evidence = {};
+  if (criteria.length) evidence.criteria = criteria;
+  if (plan) evidence.plan = plan;
+  if (outcome) evidence.outcome = outcome;
   const recordId = deterministicId(projectId, taskId);
   let previous;
   try { previous = readRecord(root, projectId, recordId); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   const unchanged = previous?.sources[0]?.sha256 === digest;
-  const record = { schemaVersion: 1, id: recordId, projectId, revision: unchanged ? previous.revision : (previous?.revision ?? 0) + 1, kind: 'task-evidence', title, summary, tags: [],
+  const record = { schemaVersion: 1, id: recordId, projectId, revision: unchanged ? previous.revision : (previous?.revision ?? 0) + 1, kind: 'task-evidence', title, summary, ...(Object.keys(evidence).length ? { evidence } : {}), tags: [],
     sources: [{ taskId, artifact: 'reports/final.json', pointer: '', sha256: digest, recordedAt: generatedAt }],
     createdAt: previous?.createdAt ?? generatedAt, updatedAt: generatedAt, privacy: { modelContextSharing: false, exportAllowed: false },
     reviewState: 'proposed', evidenceStatus: 'unknown' };

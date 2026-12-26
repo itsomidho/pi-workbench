@@ -16,13 +16,21 @@ export function showMemoryRecord(root, tasksRoot, projectId, recordId) {
   const current = readRecord(root, projectId, recordId);
   if (JSON.stringify(current) !== JSON.stringify(record)) throw new Error('Memory changed during inspection; retry');
 
+  const evidenceView = (!linked && record.evidence && Object.keys(record.evidence).length)
+    ? {
+        ...(record.evidence.criteria?.length ? { criteria: record.evidence.criteria.map(c => ({ criterion: truncateMemoryText(c.criterion, 500), status: c.status })) } : {}),
+        ...(record.evidence.plan ? { plan: truncateMemoryText(record.evidence.plan, 1500) } : {}),
+        ...(record.evidence.outcome ? { outcome: truncateMemoryText(record.evidence.outcome, 1500) } : {}),
+      }
+    : null;
+
   const result = {
     projectId, recordId, revision: record.revision, kind: record.kind,
     title: truncateMemoryText(record.title, 300),
     ...(linked ? {
       knowledgeType: record.knowledgeType, claim: truncateMemoryText(record.claim, 1000),
       basedOn: record.basedOn, review: record.review ?? null, freshness,
-    } : { excerpt: truncateMemoryText(record.summary, 1200) }),
+    } : { excerpt: truncateMemoryText(record.summary, 1200), ...(evidenceView ? { evidence: evidenceView } : {}) }),
     reviewState: record.reviewState, evidenceStatus: record.evidenceStatus,
     source: {
       taskId: truncateMemoryText(source.taskId, 768),
@@ -35,6 +43,7 @@ export function showMemoryRecord(root, tasksRoot, projectId, recordId) {
       'Stored historical evidence only. No raw report contents, verification, or execution approval are implied.',
   };
   result.truncated = result.title !== record.title || (linked ? result.claim !== record.claim : result.excerpt !== record.summary) ||
+    (evidenceView && JSON.stringify(evidenceView) !== JSON.stringify(record.evidence)) ||
     result.source.taskId !== source.taskId || result.source.pointer !== source.pointer;
   if (Buffer.byteLength(JSON.stringify(result) + '\n') > 16 * 1024) throw new Error('Memory view exceeds its output budget');
   return result;

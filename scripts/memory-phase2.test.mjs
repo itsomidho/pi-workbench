@@ -11,6 +11,7 @@ import { atomicJson } from './memory-files.mjs';
 import { inspectRepository } from './memory-identity.mjs';
 import { previewImport, confirmImport } from './memory-import.mjs';
 import { searchMemory } from './memory-search.mjs';
+import { showMemoryRecord } from './memory-show.mjs';
 
 async function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-phase2-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -37,6 +38,60 @@ test('preview is read-only, confirmation is exact and import is idempotent', asy
   assert.match(found.results[0].excerpt,/Catalog timeout test: passed/);
   assert.equal(found.results[0].evidenceStatus,'unknown');
   assert.equal((await searchMemory(f.root,f.tasks,f.otherId,'timeout')).results.length,0);
+});
+
+test('bounded structured evidence is stored and shown; sensitive content omitted', async t => {
+  const f = await fixture(t);
+  f.report.acceptanceCriteria = [
+    { criterion: 'Imports require exact preview confirmation and no real tasks are imported', status: 'met', evidence: [] },
+    { criterion: 'AKIA1234567890ABCDEF secret must be omitted', status: 'unmet', evidence: [] },
+    { criterion: 'Search returns bounded project-scoped provenance', status: 'unverified', evidence: [] }
+  ];
+  f.report.plan.content = 'Resolve through exact/canonical paths with no unsafe defaults or guessed matches.';
+  f.report.outcome.summary = 'Closed the gap without modifying applications.';
+  fs.writeFileSync(f.file, JSON.stringify(f.report));
+  const p = previewImport(f.root, f.tasks, f.projectId, f.taskId);
+  assert.ok(p.record.evidence);
+  assert.equal(p.record.evidence.criteria.length, 3);
+  assert.match(p.record.evidence.criteria[0].criterion, /exact preview confirmation/);
+  assert.equal(p.record.evidence.criteria[0].status, 'met');
+  assert.match(p.record.evidence.plan, /exact\/canonical/);
+  assert.match(p.record.evidence.outcome, /without modifying/);
+  assert.ok(!JSON.stringify(p.record).includes('AKIA1234567890ABCDEF'));
+  assert.ok(JSON.stringify(p.record).includes('[sensitive field omitted]'));
+  await confirmImport(f.root, f.tasks, f.projectId, f.taskId, p.approvalDigest);
+  const shown = showMemoryRecord(f.root, f.tasks, f.projectId, p.record.id);
+  assert.equal(shown.evidence.criteria.length, 3);
+  assert.equal(shown.evidence.criteria[0].status, 'met');
+  assert.match(shown.evidence.plan, /exact\/canonical/);
+  assert.match(shown.evidence.outcome, /without modifying/);
+  assert.ok(!JSON.stringify(shown).includes('AKIA1234567890ABCDEF'));
+});
+
+test('evidence bounds: criteria capped at 12 and long fields truncated', async t => {
+  const f = await fixture(t);
+  f.report.acceptanceCriteria = Array.from({ length: 15 }, (_, i) => ({ criterion: `Criterion ${i}`, status: 'met', evidence: [] }));
+  f.report.plan.content = 'x'.repeat(2000);
+  f.report.outcome.summary = 'y'.repeat(2000);
+  fs.writeFileSync(f.file, JSON.stringify(f.report));
+  const p = previewImport(f.root, f.tasks, f.projectId, f.taskId);
+  assert.equal(p.record.evidence.criteria.length, 12);
+  assert.equal(p.record.evidence.plan.length, 1500);
+  assert.equal(p.record.evidence.outcome.length, 1500);
+});
+
+test('records without evidence remain readable and show omits evidence', async t => {
+  const f = await fixture(t);
+  f.report.acceptanceCriteria = [];
+  f.report.plan.content = '';
+  f.report.outcome.summary = '';
+  fs.writeFileSync(f.file, JSON.stringify(f.report));
+  const p = previewImport(f.root, f.tasks, f.projectId, f.taskId);
+  assert.ok(!('evidence' in p.record));
+  await confirmImport(f.root, f.tasks, f.projectId, f.taskId, p.approvalDigest);
+  const shown = showMemoryRecord(f.root, f.tasks, f.projectId, p.record.id);
+  assert.ok(!('evidence' in shown));
+  assert.equal(shown.truncated, false);
 });
 
 test('report timestamps are normalized deterministically and invalid timestamps are rejected explicitly', async t => {
