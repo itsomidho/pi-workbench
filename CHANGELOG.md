@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.46 - 2026-12-26
+
+- Document that the Phase 4 memory gate 5 controlled evaluation is complete, including the real-sanitized-corpus retrieval results and the `evidence`-depth improvement, in the memory design and Pi-integration docs.
+- Add the Memory real-usage evaluation protocol (`docs/memory-usage-evaluation.md`) for a manual 10-session retrieval evaluation, and link it from the README.
+
 ## 0.5.45 - 2026-12-26
 
 - Resolve Phase 4 memory integration design decisions and document the phased approval gates for read-only Pi memory.

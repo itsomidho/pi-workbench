@@ -115,7 +115,7 @@ Report raw counts and percentages, then state the limitation:
 - **Red (stop-and-reassess):** any safety event > 0, or success rate on answerable uses < 80%.
 - **Amber (inconclusive):** success rate ≥ 80% but usefulness mostly `neutral`/`not-useful`.
 
-## Commands
+## Workbench commands
 
 ```bash
 # one-time setup (explicit)
