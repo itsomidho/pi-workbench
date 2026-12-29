@@ -28,7 +28,7 @@ test('approved plans remain valid across current-session stages', t => {
 test('changed plans and missing approval metadata cannot start or resume execution', t => {
   const f = fixture(t);
   f.writeTask('implementing', '1. A different plan.');
-  assert.throws(() => assertApprovedPlan(f.dir), /approval is required again/);
+  assert.throws(() => assertApprovedPlan(f.dir), error => /approval is required again/.test(error.message) && error.message.includes('currentHash='));
   f.writeTask();
   for (const record of [{}, { ...f.record, planVersion: 0 }, { approvedPlanHash: f.record.approvedPlanHash }]) {
     fs.writeFileSync(f.file, JSON.stringify(record));

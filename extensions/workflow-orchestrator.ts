@@ -125,7 +125,8 @@ function promptFor(state: RunState, context: any) {
   };
   const handoffRetry = state.handoffRetries > 0 ? "The previous response did not create a valid handoff. Call workflow_handoff now with the evidence already collected." : "";
   const evidenceInstructions = 'Call workflow_handoff with commandsRun objects {command, exitCode, result, evidence}, not prose strings. Record the actual exitCode only when observed; omit it for checks not run. reportDetails.verification uses objects {name, command, status, exitCode, result, evidence}; acceptanceCriteria uses {criterion, status: "met"|"unmet"|"unverified", evidence: ["specific evidence"]}. Reuse exact TASK.md criterion text. reportDetails.changes uses {file, summary}. reportDetails.delivery uses committed/published/deployed, each {status: "yes"|"no"|"unknown", evidence: ["specific evidence"]}. Never infer passing tests or delivery from stage completion; use skipped/unverified/unknown when appropriate. A claimed met or yes needs evidence.';
-  return `${handoffRetry}\n${instructions[state.stage]}\n${evidenceInstructions}\n\nTask directory: ${state.taskDir}\nShared context: ${path.join(state.taskDir, "artifacts/shared-context.json")}\nPrevious brief: ${JSON.stringify(context)}\nExpected handoff stage: ${stageNumber(state.stage)}-${state.stage}\nHandoff brief path: ${path.join(state.taskDir, "artifacts", "briefs", `${stageNumber(state.stage)}-${state.stage}.json`)}\nWrite the human report and call the workflow_handoff tool with the completed summary and evidence. Stop and request user input for destructive actions, missing access, unresolved scope, or repeated failure.`;
+  const todoInstructions = `Update the session TODO list before work begins so this workflow stage is the only in-progress item. Mark the prior stage completed, keep later stages pending, and mark the current stage completed or blocked before handing off. If the TODO tool is unavailable, state that limitation in the handoff.`;
+  return `${handoffRetry}\n${instructions[state.stage]}\n${todoInstructions}\n${evidenceInstructions}\n\nTask directory: ${state.taskDir}\nShared context: ${path.join(state.taskDir, "artifacts/shared-context.json")}\nPrevious brief: ${JSON.stringify(context)}\nExpected handoff stage: ${stageNumber(state.stage)}-${state.stage}\nHandoff brief path: ${path.join(state.taskDir, "artifacts", "briefs", `${stageNumber(state.stage)}-${state.stage}.json`)}\nWrite the human report and call the workflow_handoff tool with the completed summary and evidence. Stop and request user input for destructive actions, missing access, unresolved scope, or repeated failure.`;
 }
 function stageNumber(stage: Stage) { return String(stages.indexOf(stage) + 2).padStart(2, "0"); }
 function previousBrief(state: RunState) {
@@ -206,6 +207,7 @@ export default function (pi: ExtensionAPI) {
       const requested = args.trim();
       if (!state || (requested && requested !== state.identifier)) { ctx.ui.notify("No matching paused workflow found.", "error"); return; }
       if (state.active) { ctx.ui.notify("Workflow is already active.", "info"); return; }
+      if (state.reportStatus === "completed") { ctx.ui.notify(`No paused workflow found; the persisted run belongs to completed task ${state.identifier}.`, "error"); return; }
       if (!fs.existsSync(statusFile(state.taskDir))) { ctx.ui.notify("Workflow task no longer exists.", "error"); return; }
       state.active = true;
       writeRun(state);
@@ -217,11 +219,11 @@ export default function (pi: ExtensionAPI) {
     const dir = taskDir(identifier);
     if (!dir || !fs.existsSync(statusFile(dir))) throw new Error(`Unknown approved task: ${identifier}`);
     if (status(dir) !== "implementing") throw new Error(`Task must be approved and implementing; current status is ${status(dir) ?? "unknown"}.`);
-    assertApprovedPlan(dir);
     const existing = readRun();
     if (existing?.active) throw new Error(`Another workflow is active: ${existing.identifier}`);
     const state: RunState = { taskDir: dir, identifier, runId: randomUUID(), stage: "implement", fixRounds: 0, maxFixRounds: 2, handoffRetries: 0, active: true };
     writeRun(state);
+    // Let launch persist an actionable blocked state when approval metadata is stale.
     await launch(state, ctx, (prompt) => pi.sendUserMessage(prompt, { triggerTurn: true }));
   };
 

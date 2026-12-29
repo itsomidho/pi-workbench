@@ -11,5 +11,7 @@ export function assertApprovedPlan(dir) {
   const shared = JSON.parse(fs.readFileSync(file, 'utf8'));
   const plan = task.match(/## Plan\n([\s\S]*?)(?=\n## |$)/)?.[1]?.trim() ?? '';
   const hash = crypto.createHash('sha256').update(plan).digest('hex');
-  if (!plan || /^Not approved yet\.?$/i.test(plan) || !shared.approvedPlanHash || !Number.isInteger(shared.planVersion) || shared.planVersion < 1 || shared.approvedPlanHash !== hash) throw new Error('Missing or changed approved plan; explicit approval is required again.');
+  if (!plan || /^Not approved yet\.?$/i.test(plan) || !shared.approvedPlanHash || !Number.isInteger(shared.planVersion) || shared.planVersion < 1 || shared.approvedPlanHash !== hash) {
+    throw new Error(`Missing or changed approved plan; explicit approval is required again (planVersion=${shared.planVersion ?? 'missing'}, approvedHash=${shared.approvedPlanHash ?? 'missing'}, currentHash=${hash}).`);
+  }
 }
